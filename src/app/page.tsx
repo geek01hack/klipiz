@@ -28,90 +28,158 @@ const FAQS = [
   },
 ];
 
+const DEMO_WORDS = ["Je", "découpe", "ma", "vidéo", "en", "clips", "sous-titrés"];
+
+const STEPS = [
+  {
+    n: "1",
+    title: "Tu importes",
+    text: "Un fichier vidéo, ou une URL YouTube pour récupérer ses sous-titres.",
+  },
+  {
+    n: "2",
+    title: "Tu choisis",
+    text: "Le nombre de clips, de 1 à 10, et leur durée. La transcription se fait gratuitement dans ton navigateur.",
+  },
+  {
+    n: "3",
+    title: "Tu exportes",
+    text: "Des clips 9:16, sous-titrés mot à mot, à télécharger et à publier.",
+  },
+];
+
+const FEATURES = [
+  "Découpe en clips verticaux 9:16, prêts pour TikTok, Reels et Shorts.",
+  "Sous-titres animés mot à mot, en français, modifiables.",
+  "Transcription gratuite dans le navigateur, sans API payante.",
+  "Analyse YouTube gratuite, à partir des sous-titres déjà présents.",
+  "Coût affiché avant chaque génération : 33 crédits = 1 minute.",
+  "Prix en FCFA, par Mobile Money, avec l'euro en petit en dessous.",
+];
+
 export default function Home() {
   return (
     <div>
-      <section className="py-12 text-center">
-        <h1 className="text-4xl font-extrabold leading-tight">
-          1 vidéo longue → 10 shorts sous-titrés
-        </h1>
-        <p className="mx-auto mt-4 max-w-2xl text-lg text-gray-700">
-          Klipiz découpe ta longue vidéo en clips verticaux 9:16, sous-titrés en français,
-          prêts à publier. Pour créateurs et formateurs.
-        </p>
-        <p className="mt-4 text-sm font-semibold">
-          En FCFA, par Mobile Money. 1re vidéo gratuite, sans carte. Transcription gratuite dans
-          ton navigateur, en test.
-        </p>
-        <div className="mt-6 flex justify-center gap-3">
-          <Link href="/inscription" className="rounded bg-nuit px-5 py-3 font-semibold text-white">
-            Essayer gratuitement — 330 crédits
-          </Link>
-          <Link href="/studio" className="rounded border border-nuit px-5 py-3 font-semibold">
-            Ouvrir le studio
-          </Link>
+      <section className="grid gap-8 py-10 md:grid-cols-2 md:py-14">
+        <div>
+          <h1 className="font-display text-4xl font-extrabold leading-tight md:text-5xl">
+            1 vidéo longue
+            <br />
+            <span className="text-accent">→ 10 shorts</span>
+            <br />
+            sous-titrés
+          </h1>
+          <p className="mt-4 text-base text-dim">
+            Klipiz découpe ta longue vidéo en clips verticaux 9:16, sous-titrés en français,
+            prêts à publier. Pour créateurs et formateurs.
+          </p>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <Link
+              href="/inscription"
+              className="rounded-full bg-accent px-6 py-3 font-bold text-accentText"
+            >
+              Créer mon compte gratuit
+            </Link>
+            <Link
+              href="/#tarifs"
+              className="rounded-full border border-border px-6 py-3 font-bold"
+            >
+              Voir les tarifs
+            </Link>
+          </div>
+          <ul className="mt-6 space-y-1 text-sm font-semibold">
+            <li>✓ En FCFA, par Mobile Money.</li>
+            <li>✓ 1re vidéo gratuite, sans carte.</li>
+            <li>✓ Transcription gratuite dans ton navigateur, en test.</li>
+          </ul>
+        </div>
+        <div className="flex flex-col items-center">
+          <div
+            className="relative flex w-full max-w-[280px] flex-1 flex-col justify-between overflow-hidden rounded-[14px] border border-border"
+            style={{ aspectRatio: "9 / 16", background: "linear-gradient(160deg, #2b2b33, #17171c)" }}
+          >
+            <div className="h-24 bg-surface2/60" />
+            <p className="absolute left-2 top-2 rounded bg-black/50 px-2 py-1 text-xs text-dim">
+              Aperçu du style de sous-titres (démo)
+            </p>
+            <p
+              className="px-4 pb-10 text-center text-xl font-extrabold"
+              style={{ textShadow: "0 2px 10px rgba(0,0,0,.85)" }}
+            >
+              {DEMO_WORDS.map((w, i) => (
+                <span key={i} className="klipiz-word" style={{ animationDelay: `${i * 0.45}s` }}>
+                  {w}{" "}
+                </span>
+              ))}
+            </p>
+          </div>
+          <p className="mt-2 text-xs text-dim">Format vertical 9:16 · mot à mot</p>
         </div>
       </section>
 
-      <section className="py-8">
-        <h2 className="text-2xl font-bold">Comment ça marche, en 3 étapes</h2>
+      <section id="fonctionnement" className="py-6">
+        <h2 className="font-display text-2xl font-bold md:text-3xl">Comment ça marche, en 3 étapes</h2>
         <div className="mt-4 grid gap-4 md:grid-cols-3">
-          <div className="rounded-xl border bg-white p-4">
-            <p className="font-bold">1. Tu importes</p>
-            <p className="mt-1 text-sm text-gray-700">
-              Un fichier vidéo, ou une URL YouTube pour récupérer ses sous-titres.
-            </p>
-          </div>
-          <div className="rounded-xl border bg-white p-4">
-            <p className="font-bold">2. Tu choisis</p>
-            <p className="mt-1 text-sm text-gray-700">
-              Le nombre de clips, de 1 à 10, et leur durée. La transcription se fait
-              gratuitement dans ton navigateur.
-            </p>
-          </div>
-          <div className="rounded-xl border bg-white p-4">
-            <p className="font-bold">3. Tu exportes</p>
-            <p className="mt-1 text-sm text-gray-700">
-              Des clips 9:16, sous-titrés mot à mot, à télécharger et à publier.
-            </p>
-          </div>
+          {STEPS.map((s) => (
+            <div key={s.n} className="rounded-[14px] border border-border bg-surface p-5">
+              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-accent text-lg font-extrabold text-accentText">
+                {s.n}
+              </span>
+              <h3 className="mt-3 font-display text-lg font-bold">{s.title}</h3>
+              <p className="mt-1 text-sm text-dim">{s.text}</p>
+            </div>
+          ))}
         </div>
       </section>
 
-      <section className="py-8">
-        <h2 className="text-2xl font-bold">Ce que fait Klipiz</h2>
-        <ul className="mt-4 grid gap-3 text-sm md:grid-cols-2">
-          <li className="rounded-xl border bg-white p-4">Découpe en clips verticaux 9:16, prêts pour TikTok, Reels et Shorts.</li>
-          <li className="rounded-xl border bg-white p-4">Sous-titres animés mot à mot, en français, modifiables.</li>
-          <li className="rounded-xl border bg-white p-4">Transcription gratuite dans le navigateur, sans API payante.</li>
-          <li className="rounded-xl border bg-white p-4">Analyse YouTube gratuite, à partir des sous-titres déjà présents.</li>
-          <li className="rounded-xl border bg-white p-4">Coût affiché avant chaque génération : 33 crédits = 1 minute.</li>
-          <li className="rounded-xl border bg-white p-4">Prix en FCFA, par Mobile Money, avec l&apos;euro en petit en dessous.</li>
+      <section id="fonctionnalites" className="py-6">
+        <h2 className="font-display text-2xl font-bold md:text-3xl">Ce que fait Klipiz</h2>
+        <ul className="mt-4 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+          {FEATURES.map((f) => (
+            <li key={f} className="rounded-[14px] border border-border bg-surface p-5">
+              {f}
+            </li>
+          ))}
         </ul>
-        <p className="mt-4 text-sm text-gray-600">
+        <p className="mt-4 text-sm text-dim">
           Ce qui est encore indicatif : la sélection des meilleurs moments et le score de
           viralité. Ils suivent les paroles transcrites quand elles sont disponibles, mais le
           score reste une indication.
         </p>
       </section>
 
-      <section id="tarifs" className="py-8">
-        <h2 className="text-2xl font-bold">Tarifs</h2>
+      <section id="tarifs" className="py-6">
+        <h2 className="font-display text-2xl font-bold md:text-3xl">Tarifs</h2>
         <div className="mt-4">
           <Pricing />
         </div>
       </section>
 
-      <section id="faq" className="py-8">
-        <h2 className="text-2xl font-bold">Questions fréquentes</h2>
+      <section id="faq" className="py-6">
+        <h2 className="font-display text-2xl font-bold md:text-3xl">Questions fréquentes</h2>
         <div className="mt-4 space-y-3">
           {FAQS.map((f) => (
-            <details key={f.q} className="rounded-xl border bg-white p-4">
-              <summary className="cursor-pointer font-semibold">{f.q}</summary>
-              <p className="mt-2 text-sm text-gray-700">{f.a}</p>
+            <details key={f.q} className="rounded-[14px] border border-border bg-surface px-5 py-4">
+              <summary className="cursor-pointer font-display text-base font-bold">{f.q}</summary>
+              <p className="mt-2 text-sm text-dim">{f.a}</p>
             </details>
           ))}
         </div>
+      </section>
+
+      <section className="mt-6 rounded-[14px] border border-border bg-surface p-5 text-center">
+        <h2 className="font-display text-2xl font-bold md:text-3xl">
+          Ta première vidéo gratuite t&apos;attend
+        </h2>
+        <p className="mt-2 text-sm text-dim">
+          330 crédits offerts à l&apos;inscription, soit 10 minutes de vidéo, sans carte.
+        </p>
+        <Link
+          href="/inscription"
+          className="mt-4 inline-block rounded-full bg-accent px-6 py-3 font-bold text-accentText"
+        >
+          Créer mon compte gratuit
+        </Link>
       </section>
     </div>
   );

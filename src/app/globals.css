@@ -2,8 +2,71 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Thème exact du prototype Klipiz : sombre, texte crème, jaune, corail. */
+:root {
+  color-scheme: dark;
+  --bg: #121216;
+  --surface: #1c1c22;
+  --surface2: #26262e;
+  --text: #f5f2ea;
+  --dim: #a7a3b8;
+  --border: #34343e;
+  --accent: #ffc800;
+  --accent-text: #121216;
+  --coral: #ff5a3c;
+  --radius: 14px;
+}
+
 body {
-  background: #fff8ee;
-  color: #0b1526;
+  background: #121216;
+  color: #f5f2ea;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.font-display {
+  font-family: "Bricolage Grotesque", system-ui, sans-serif;
+}
+
+/* Hauteur minimale du prototype : 2.25rem (36 px) pour boutons, champs, select, summary. */
+button,
+input,
+select,
+summary {
+  min-height: 2.25rem;
+}
+
+input,
+select,
+textarea {
+  background: #26262e;
+  border-color: #34343e;
+  color: #f5f2ea;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #a7a3b8;
+}
+
+::selection {
+  background: #ffc800;
+  color: #121216;
+}
+
+/* Animation mot à mot de la démo de sous-titres du hero (prototype : 4,8 s, mot actif jaune, scale 1,12). */
+@keyframes klipiz-word-pop {
+  0%,
+  100% {
+    color: #f5f2ea;
+    transform: scale(1);
+  }
+  50% {
+    color: #ffc800;
+    transform: scale(1.12);
+  }
+}
+
+.klipiz-word {
+  display: inline-block;
+  animation: klipiz-word-pop 4.8s ease-in-out infinite;
 }

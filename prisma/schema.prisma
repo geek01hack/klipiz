@@ -24,6 +24,7 @@ model User {
   createdAt        DateTime  @default(now())
   sessions         Session[]
   projects         Project[]
+  payments         Payment[]
 
   @@map("users")
 }
@@ -71,4 +72,25 @@ model Clip {
   createdAt   DateTime @default(now())
 
   @@map("clips")
+}
+
+// Un achat (plan ou pack) payé via SasPay.
+// Le crédit (plan / pack) n'est appliqué QUE après vérification serveur
+// du paiement (statut de session + vérification de la transaction).
+// status : PENDING | PAID | FAILED | EXPIRED | CANCELLED
+model Payment {
+  id                  String    @id @default(cuid())
+  userId              String
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind                String // plan | pack
+  ref                 String // base | createur | pro, ou pack165 | pack330 | pack990
+  amountFcfa          Int
+  currency            String    @default("XOF")
+  saspaySessionId     String?   @unique
+  saspayTransactionId String?
+  status              String    @default("PENDING")
+  createdAt           DateTime  @default(now())
+  paidAt              DateTime?
+
+  @@map("payments")
 }

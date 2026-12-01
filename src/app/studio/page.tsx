@@ -235,11 +235,11 @@ export default function StudioPage() {
   if (me === null) {
     return (
       <div className="py-12">
-        <h1 className="text-2xl font-bold">Studio</h1>
+        <h1 className="font-display text-2xl font-bold">Studio</h1>
         <p className="mt-4">
           Connecte-toi pour utiliser le studio.{" "}
-          <Link className="font-semibold underline" href="/login">Se connecter</Link> ou{" "}
-          <Link className="font-semibold underline" href="/inscription">créer un compte gratuit (330 crédits)</Link>.
+          <Link className="font-semibold text-accent underline" href="/login">Se connecter</Link> ou{" "}
+          <Link className="font-semibold text-accent underline" href="/inscription">créer un compte gratuit (330 crédits)</Link>.
         </p>
       </div>
     );
@@ -250,13 +250,13 @@ export default function StudioPage() {
   return (
     <div className="py-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">Studio</h1>
-        <p className="rounded bg-white px-3 py-1.5 text-sm font-semibold">
-          Solde : {me.totalCredits} crédits ({me.creditsMonthly} mensuels + {me.creditsPurchased} achetés) — Plan {me.plan}
+        <h1 className="font-display text-2xl font-bold">Studio</h1>
+        <p className="rounded-full bg-accent px-3 py-1.5 text-sm font-extrabold text-accentText">
+          ⚡ {me.totalCredits} crédits ({me.creditsMonthly} mensuels + {me.creditsPurchased} achetés) — Plan {me.plan}
         </p>
       </div>
 
-      <div className="mt-4 rounded-xl border bg-yellow-50 p-4 text-sm">
+      <div className="mt-4 rounded-[14px] border border-border bg-surface2 p-4 text-sm">
         <p className="font-bold">Ce qu&apos;on peut faire avec une URL YouTube aujourd&apos;hui</p>
         <p className="mt-1">
           Récupérer le titre, la durée et les sous-titres déjà présents, gratuitement. Le
@@ -267,12 +267,12 @@ export default function StudioPage() {
       </div>
 
       <div className="mt-6 flex gap-2">
-        <button onClick={() => setTab("upload")} className={`rounded px-4 py-2 font-semibold ${tab === "upload" ? "bg-nuit text-white" : "bg-white border"}`}>Importer un fichier</button>
-        <button onClick={() => setTab("youtube")} className={`rounded px-4 py-2 font-semibold ${tab === "youtube" ? "bg-nuit text-white" : "bg-white border"}`}>URL YouTube</button>
+        <button onClick={() => setTab("upload")} className={`rounded-full px-4 py-2 font-semibold ${tab === "upload" ? "bg-accent text-accentText" : "bg-surface2 border border-border"}`}>Importer un fichier</button>
+        <button onClick={() => setTab("youtube")} className={`rounded-full px-4 py-2 font-semibold ${tab === "youtube" ? "bg-accent text-accentText" : "bg-surface2 border border-border"}`}>URL YouTube</button>
       </div>
 
       {tab === "upload" ? (
-        <div className="mt-4 rounded-xl border bg-white p-4">
+        <div className="mt-4 rounded-[14px] border border-border bg-surface p-5">
           <label className="block text-sm font-semibold">
             Vidéo (mp4, webm, mov…)
             <input className="mt-2 block w-full" type="file" accept="video/*" onChange={(e) => onFile(e.target.files?.[0])} />
@@ -281,48 +281,48 @@ export default function StudioPage() {
           {fileUrl && <video ref={videoRef} src={fileUrl} controls className="mt-4 max-h-80 w-full rounded bg-black" />}
         </div>
       ) : (
-        <div className="mt-4 rounded-xl border bg-white p-4">
+        <div className="mt-4 rounded-[14px] border border-border bg-surface p-5">
           <label className="block text-sm font-semibold">
             URL YouTube
-            <input className="mt-2 w-full rounded border px-3 py-2" placeholder="https://www.youtube.com/watch?v=…" value={ytUrl} onChange={(e) => setYtUrl(e.target.value)} />
+            <input className="mt-2 w-full rounded-lg border border-border bg-surface2 px-3 py-2.5 text-sm" placeholder="https://www.youtube.com/watch?v=…" value={ytUrl} onChange={(e) => setYtUrl(e.target.value)} />
           </label>
-          <button onClick={analyzeYoutube} disabled={busy} className="mt-3 rounded bg-nuit px-4 py-2 font-semibold text-white disabled:opacity-50">
+          <button onClick={analyzeYoutube} disabled={busy} className="mt-3 rounded-full bg-accent px-5 py-2.5 font-bold text-accentText disabled:opacity-50">
             Analyser cette vidéo (gratuit, en test)
           </button>
-          {yt && <p className="mt-2 text-sm">« {yt.title} » — {Math.round(yt.durationSeconds)} s — sous-titres : oui.</p>}
+          {yt && <p className="mt-2 rounded-lg border border-accent px-4 py-3 text-sm">« {yt.title} » — {Math.round(yt.durationSeconds)} s — sous-titres : oui.</p>}
         </div>
       )}
 
       <div className="mt-6 grid gap-4 md:grid-cols-2">
-        <div className="rounded-xl border bg-white p-4">
-          <h2 className="font-bold">Transcription gratuite (Whisper, dans ton navigateur)</h2>
-          <p className="mt-1 text-sm text-gray-600">
+        <div className="rounded-[14px] border border-border bg-surface p-5">
+          <h2 className="font-display font-bold">Transcription gratuite (Whisper, dans ton navigateur)</h2>
+          <p className="mt-1 text-sm text-dim">
             Ton fichier ne part pas sur un serveur. Modèle :{" "}
-            <select className="rounded border px-2 py-1" value={model} onChange={(e) => setModel(e.target.value as any)}>
+            <select className="rounded-lg border border-border bg-surface2 px-2 py-1 text-sm" value={model} onChange={(e) => setModel(e.target.value as any)}>
               <option value="tiny">Tiny (~40 Mo, plus rapide)</option>
               <option value="base">Base (~75 Mo, plus précis)</option>
             </select>
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <button onClick={transcribe} disabled={busy || !file} className="rounded bg-nuit px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+            <button onClick={transcribe} disabled={busy || !file} className="rounded-full bg-accent px-4 py-2 text-sm font-bold text-accentText disabled:opacity-50">
               Transcrire ma vidéo
             </button>
-            <button onClick={previewPlan} className="rounded border px-4 py-2 text-sm font-semibold">Aperçu des clips sans transcription</button>
+            <button onClick={previewPlan} className="rounded-full border border-border px-4 py-2 text-sm font-semibold">Aperçu des clips sans transcription</button>
           </div>
           <label className="mt-4 block text-sm font-semibold">
             Ou colle ton texte (secours)
-            <textarea className="mt-1 w-full rounded border px-3 py-2" rows={3} value={pasteText} onChange={(e) => setPasteText(e.target.value)} placeholder="Colle ici le texte de ta vidéo…" />
+            <textarea className="mt-1 w-full rounded-lg border border-border bg-surface2 px-3 py-2.5 text-sm" rows={3} value={pasteText} onChange={(e) => setPasteText(e.target.value)} placeholder="Colle ici le texte de ta vidéo…" />
           </label>
-          <button onClick={usePastedText} className="mt-2 rounded border px-4 py-2 text-sm font-semibold">Utiliser ce texte</button>
-          {transcriptText && <p className="mt-3 text-sm text-gray-700">Transcription : {transcriptText.slice(0, 300)}{transcriptText.length > 300 ? "…" : ""}</p>}
+          <button onClick={usePastedText} className="mt-2 rounded-full border border-border px-4 py-2 text-sm font-semibold">Utiliser ce texte</button>
+          {transcriptText && <p className="mt-3 text-sm text-dim">Transcription : {transcriptText.slice(0, 300)}{transcriptText.length > 300 ? "…" : ""}</p>}
         </div>
 
-        <div className="rounded-xl border bg-white p-4">
-          <h2 className="font-bold">Nombre et durée des clips</h2>
+        <div className="rounded-[14px] border border-border bg-surface p-5">
+          <h2 className="font-display font-bold">Nombre et durée des clips</h2>
           <p className="mt-2 text-sm">Nombre de clips voulus :</p>
           <div className="mt-1 flex flex-wrap gap-2">
             {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
-              <button key={n} onClick={() => setClipCount(n)} aria-label={`${n} clips`} className={`h-9 w-9 rounded border font-semibold ${clipCount === n ? "bg-nuit text-white" : "bg-white"}`}>
+              <button key={n} onClick={() => setClipCount(n)} aria-label={`${n} clips`} className={`h-9 w-9 rounded-full border border-border font-bold ${clipCount === n ? "bg-accent text-accentText border-accent" : "bg-surface2"}`}>
                 {n}
               </button>
             ))}
@@ -330,23 +330,23 @@ export default function StudioPage() {
           <p className="mt-4 text-sm">Durée des clips :</p>
           <div className="mt-1 flex flex-wrap gap-2">
             {DURATIONS.map((d) => (
-              <button key={d.id} onClick={() => setClipDuration(d.id)} className={`rounded border px-3 py-1.5 text-sm font-semibold ${clipDuration === d.id ? "bg-nuit text-white" : "bg-white"}`}>
+              <button key={d.id} onClick={() => setClipDuration(d.id)} className={`rounded-full border border-border px-3 py-1.5 text-sm font-semibold ${clipDuration === d.id ? "bg-accent text-accentText border-accent" : "bg-surface2"}`}>
                 {d.label}
               </button>
             ))}
           </div>
-          <div className="mt-4 rounded bg-creme p-3 text-sm">
+          <div className="mt-4 rounded-lg bg-surface2 p-4 text-sm">
             <p><strong>Récapitulatif avant lancement</strong></p>
             <p>Clips demandés : {clipCount} — Durée : {DURATIONS.find((d) => d.id === clipDuration)?.label}</p>
             <p>Durée de la vidéo : {duration} s — Coût : {cost} crédits (33 crédits = 1 minute)</p>
             <p>Solde après : {Math.max(0, me.totalCredits - cost)} crédits</p>
           </div>
-          {error && <p className="mt-3 text-sm text-red-700">{error}</p>}
-          {status && <p className="mt-3 text-sm text-green-800">{status}</p>}
-          <button onClick={generate} disabled={busy || !duration} className="mt-4 w-full rounded bg-nuit px-4 py-2 font-semibold text-white disabled:opacity-50">
+          {error && <p className="mt-3 rounded-lg border border-coral px-4 py-3 text-sm font-semibold text-coral">{error}</p>}
+          {status && <p className="mt-3 text-sm text-dim">{status}</p>}
+          <button onClick={generate} disabled={busy || !duration} className="mt-4 w-full rounded-full bg-accent px-6 py-3 font-bold text-accentText disabled:opacity-50">
             {busy ? "Génération…" : `Générer ${clipCount} clip${clipCount > 1 ? "s" : ""} — ${cost} crédits`}
           </button>
-          <p className="mt-2 text-xs text-gray-500">
+          <p className="mt-2 text-xs text-dim">
             Score de viralité : indicatif. Les clips suivent les paroles transcrites quand elles sont disponibles.
           </p>
         </div>
@@ -354,20 +354,21 @@ export default function StudioPage() {
 
       {clips.length > 0 && (
         <div className="mt-8">
-          <h2 className="text-xl font-bold">Clips ({clips.length})</h2>
+          <h2 className="font-display text-xl font-bold">Clips ({clips.length})</h2>
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
               {clips.map((c, i) => (
-                <button key={i} onClick={() => setSelected(i)} className={`block w-full rounded-xl border p-3 text-left ${selected === i ? "border-nuit bg-white ring-2 ring-nuit" : "bg-white"}`}>
-                  <p className="font-semibold">{c.title}</p>
-                  <p className="text-sm text-gray-600">
-                    {Math.round(c.start)} s → {Math.round(c.end)} s — score indicatif : {c.score}/100
+                <button key={i} onClick={() => setSelected(i)} className={`block w-full rounded-[14px] border p-4 text-left ${selected === i ? "border-accent bg-surface ring-2 ring-accent" : "border-border bg-surface"}`}>
+                  <p className="font-display font-bold">{c.title}</p>
+                  <p className="text-sm text-dim">
+                    {Math.round(c.start)} s → {Math.round(c.end)} s
                   </p>
+                  <span className="mt-2 inline-flex rounded-full bg-coral px-2.5 py-1 text-xs font-bold text-white">★ {c.score}/100 viralité indicative (démo)</span>
                 </button>
               ))}
             </div>
             {current && (
-              <div className="rounded-xl border bg-white p-4">
+              <div className="rounded-[14px] border border-border bg-surface p-4">
                 <div className="mx-auto aspect-[9/16] max-w-[240px] overflow-hidden rounded bg-black">
                   {fileUrl ? (
                     <video src={fileUrl} controls className="h-full w-full object-cover" />
@@ -379,12 +380,12 @@ export default function StudioPage() {
                 </div>
                 <label className="mt-4 block text-sm font-semibold">
                   Sous-titre (modifiable)
-                  <textarea className="mt-1 w-full rounded border px-3 py-2" rows={3} value={current.caption || current.title} onChange={(e) => updateCaption(selected, e.target.value)} />
+                  <textarea className="mt-1 w-full rounded-lg border border-border bg-surface2 px-3 py-2.5 text-sm" rows={3} value={current.caption || current.title} onChange={(e) => updateCaption(selected, e.target.value)} />
                 </label>
-                <button onClick={() => exportClip(selected)} disabled={exporting || !fileUrl} className="mt-3 w-full rounded bg-nuit px-4 py-2 font-semibold text-white disabled:opacity-50">
+                <button onClick={() => exportClip(selected)} disabled={exporting || !fileUrl} className="mt-3 w-full rounded-full bg-text px-4 py-2.5 font-bold text-bg disabled:opacity-40">
                   {exporting ? "Export…" : "Exporter ce clip en WebM 9:16"}
                 </button>
-                {!fileUrl && <p className="mt-2 text-xs text-gray-500">Export indisponible pour une URL YouTube : importe le fichier vidéo.</p>}
+                {!fileUrl && <p className="mt-2 text-xs text-dim">Export indisponible pour une URL YouTube : importe le fichier vidéo.</p>}
               </div>
             )}
           </div>
@@ -393,10 +394,10 @@ export default function StudioPage() {
 
       {projects.length > 0 && (
         <div className="mt-8">
-          <h2 className="text-xl font-bold">Mes clips (projets enregistrés)</h2>
+          <h2 className="font-display text-xl font-bold">Mes clips (projets enregistrés)</h2>
           <ul className="mt-3 space-y-2">
             {projects.map((p) => (
-              <li key={p.id} className="rounded-xl border bg-white p-3 text-sm">
+              <li key={p.id} className="rounded-[14px] border border-border bg-surface p-4 text-sm">
                 <strong>{p.title}</strong> — {p.durationSeconds} s — {p.clips.length} clips
               </li>
             ))}

@@ -11,10 +11,18 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="fr">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&display=swap"
+          rel="stylesheet"
+        />
+      </head>
       <body>
         <Header />
-        <main className="mx-auto max-w-5xl px-4 pb-16">{children}</main>
-        <footer className="border-t border-gray-200 py-8 text-center text-sm text-gray-500">
+        <main className="mx-auto max-w-6xl px-4 pb-16">{children}</main>
+        <footer className="border-t border-border py-8 text-center text-xs text-dim">
           <p>Klipiz — En FCFA, par Mobile Money. Transcription gratuite dans ton navigateur, en test.</p>
           <p className="mt-1">Aucun utilisateur, témoignage ou résultat inventé.</p>
         </footer>

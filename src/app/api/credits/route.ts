@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "../../../lib/db";
 import { getCurrentUser, refreshMonthlyCredits, totalCredits } from "../../../lib/auth";
 import { PLANS, PACKS, type PlanId, type PackId } from "../../../lib/pricing";
-import { fedapayConfigured } from "../../../lib/fedapay";
+import { saspayConfigured } from "../../../lib/saspay";
 
 // GET : solde du compte connecté.
 export async function GET() {
@@ -14,16 +14,16 @@ export async function GET() {
     creditsMonthly: fresh.creditsMonthly,
     creditsPurchased: fresh.creditsPurchased,
     totalCredits: totalCredits(fresh),
-    fedapayConfigured: fedapayConfigured(),
+    saspayConfigured: saspayConfigured(),
   });
 }
 
 // POST : activer un plan ou un pack.
 // SANS paiement réel branché, cela ne fait rien d'autre que renvoyer
-// le statut FedaPay. En développement seulement, avec DEMO_MODE=true,
+// le statut SasPay. En développement seulement, avec DEMO_MODE=true,
 // l'activation est simulée et clairement marquée « démo » dans la réponse.
 // En production, DEMO_MODE doit rester vide : la route renvoie alors
-// { needsPayment: true } et le client redirige vers le checkout FedaPay.
+// { needsPayment: true } et le client redirige vers le checkout SasPay.
 export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Connecte-toi d'abord." }, { status: 401 });
@@ -34,7 +34,7 @@ export async function POST(req: Request) {
       return NextResponse.json({
         needsPayment: true,
         message:
-          "Paiement non branché : FedaPay est en placeholder (voir src/lib/fedapay.ts). En production, cette route crée un checkout FedaPay et ne crédite qu'après confirmation du webhook.",
+          "Paiement non branché : SasPay n'est pas configuré (voir src/lib/saspay.ts). En production, cette route crée un checkout SasPay et ne crédite qu'après confirmation du paiement vérifié côté serveur.",
       });
     }
     if (kind === "plan") {

@@ -79,7 +79,7 @@ docker run --name klipiz-db -e POSTGRES_USER=klipiz -e POSTGRES_PASSWORD=klipiz 
 
 Voir `.env.example` pour la liste complète et les commentaires.
 Obligatoires : `DATABASE_URL`, `SESSION_SECRET`.
-Optionnelles : `NEXT_PUBLIC_APP_URL`, `FEDAPAY_*` (à brancher),
+Optionnelles : `NEXT_PUBLIC_APP_URL`, `SASPAY_*` (paiement, voir ci-dessous),
 `YTDLP_SERVICE_URL` (serveur à part), `DEMO_MODE` (dev seulement).
 
 ## Commandes
@@ -122,49 +122,72 @@ cette astuce ne concerne que ce bac à sable.
 Alternative : tout sur Render (web service 7 $/mois + Postgres ~6 $/mois),
 ou Fly.io. Le frontend peut aussi aller sur Cloudflare Pages (gratuit).
 
-### Paiement : à brancher (FedaPay)
+### Paiement : SasPay (saspay.me), Mobile Money / carte
 
-Aucun vrai paiement n'est branché. Voir `src/lib/fedapay.ts` :
+Intégration branchée sur l'API SasPay, d'après la documentation officielle
+uniquement (https://docs.saspay.me — voir `src/lib/saspay.ts` pour les
+endpoints et les règles appliquées). Aucune clé réelle dans le code.
 
-1. Créer un compte marchand FedaPay, passer le KYC.
-2. Renseigner `FEDAPAY_API_KEY`, `FEDAPAY_PUBLIC_KEY`, `FEDAPAY_ENVIRONMENT=sandbox`
-   puis `production`, dans Vercel / Railway.
-3. Implémenter `createCheckout()` dans `src/lib/fedapay.ts` (créer la
-   transaction, récupérer le lien, rediriger).
-4. Implémenter le webhook de confirmation, vérifier sa signature, puis
-   seulement créditer le plan / le pack.
-5. Tester en sandbox avec un vrai paiement test avant d'ouvrir.
+1. Créer un compte marchand sur saspay.me, passer le KYC. La clé API doit
+   avoir le scope PAYIN ou BOTH.
+2. Dans Vercel (ou en local dans `.env.local`), renseigner :
+   `SASPAY_SECRET_KEY` (sk_test_... en test), `SASPAY_WEBHOOK_SECRET`,
+   `SASPAY_ENVIRONMENT=sandbox` puis `live` quand les tests sont bons.
+   Ne jamais mettre la clé secrète côté navigateur.
+3. Déclarer le webhook dans le tableau de bord SasPay :
+   URL `{NEXT_PUBLIC_APP_URL}/api/saspay/webhook`, event `transaction.success`.
+   Le secret de signature n'apparaît qu'une seule fois à la création.
+4. Tester en sandbox un paiement complet (plan + pack) avant de passer en
+   live : la session de checkout redirige vers `/api/saspay/confirm`, qui
+   vérifie le paiement côté SasPay avant de créditer.
 
-Tarifs Bénin affichés en octobre 2026, à reconfirmer sur fedapay.com/pricing :
-MTN / Moov / Celtiis 1,80 %, cartes 3,60 %, sans abonnement mensuel,
-retrait gratuit vers Mobile Money, 3 500 FCFA vers un compte bancaire.
+Comment ça marche (sécurité) :
+- `POST /api/saspay/checkout` crée une session de checkout hébergé SasPay
+  (`POST /checkout-sessions/`, montant en XOF, pays BJ) et enregistre
+  l'achat en PENDING en base. Il ne crédite rien.
+- Le client paie sur la page SasPay (il choisit son réseau Mobile Money
+  ou sa carte), puis revient sur `/api/saspay/confirm`.
+- La confirmation et le webhook vérifient côté serveur :
+  `GET /checkout-sessions/{id}/status/` (PAID + transaction SUCCESS) puis
+  `GET /payments/{transaction_id}/verify/` (montant et devise identiques).
+  Le crédit (plan ou pack) n'est appliqué qu'après cette vérification,
+  une seule fois (passage PENDING → PAID atomique).
+- Le webhook vérifie la signature HMAC-SHA256 (`X-Webhook-Signature`,
+  `X-Webhook-Timestamp`, chaîne `{timestamp}.{corps brut}`, rejet si
+  l'horodatage a plus de 5 minutes). Le payload `transaction.success`
+  documenté ne contenant ni metadata ni id de session, le webhook
+  réconcilie les paiements en attente via l'API SasPay.
+- Tarifs SasPay : à vérifier dans le tableau de bord SasPay (Mes tarifs) —
+  aucun tarif n'est affirmé ici, la doc ne les donne pas dans l'API.
 
 ## Structure
 
 ```
-prisma/schema.prisma      # User, Session, Project, Clip (Postgres)
+prisma/schema.prisma      # User, Session, Project, Clip, Payment (Postgres)
 src/lib/pricing.ts        # Grille unique : plans, packs, crédits, euros
 src/lib/db.ts             # PrismaClient
 src/lib/auth.ts           # Hash mot de passe, session, crédits mensuels
 src/lib/clipPlan.ts       # Découpe des clips (paroles ou régulière)
 src/lib/transcription.ts  # Whisper dans le navigateur (Transformers.js)
 src/lib/youtube.ts        # Extraction de l'ID vidéo YouTube
-src/lib/fedapay.ts        # FedaPay, PLACEHOLDER à brancher
+src/lib/saspay.ts        # SasPay : checkout, vérification, webhook, crédit
 src/app/page.tsx          # Landing
 src/app/login/            # Connexion
 src/app/inscription/      # Inscription (330 crédits gratuits)
 src/app/studio/           # Studio : import, YouTube, transcription, clips, export
-src/app/compte/           # Mon compte : solde, plans, packs
+src/app/compte/           # Mon compte : solde, plans, packs (redirection checkout SasPay)
 src/app/api/auth/         # signup, login, logout, me
 src/app/api/youtube/      # analyze (serveur)
 src/app/api/projects/     # mes projets, génération (débit des crédits)
 src/app/api/credits/      # solde, activation plan/pack (démo en dev seulement)
-src/app/api/fedapay/      # checkout (placeholder, 501 tant que non branché)
+src/app/api/saspay/      # checkout, confirm (vérification serveur), webhook
 ```
 
 ## Ce qui reste à brancher
 
-- **Paiement FedaPay** : module en placeholder, aucune clé, aucun compte inventé.
+- **Paiement SasPay** : code branché sur l'API officielle, mais NON TESTÉ en
+  direct (aucune clé SasPay, aucun compte marchand) : il faut les clés test
+  de Chris et un paiement sandbox complet avant de passer en live.
 - **yt-dlp** : serveur à part, non branché, voir « Déploiement » ci-dessus.
 - **Email** : pas d'envoi d'email après l'essai gratuit (à ajouter si besoin).
 - **Test réel** : tester avec une vraie vidéo en français, sur téléphone et
