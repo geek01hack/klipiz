@@ -1,0 +1,74 @@
+// Klipiz — schéma Postgres.
+// En dev, utiliser un Postgres local (docker-compose ou Railway).
+// Le schéma est Postgres : pas de provider SQLite ici, pour que le code
+// déployé et le code local utilisent le même SQL.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id               String    @id @default(cuid())
+  email            String    @unique
+  passwordHash     String
+  plan             String    @default("free") // free | base | createur | pro
+  // Crédits mensuels de l'abonnement : se réinitialisent chaque mois.
+  creditsMonthly   Int       @default(330)
+  creditsResetAt   DateTime  @default(now())
+  // Crédits achetés en pack : n'expirent jamais.
+  creditsPurchased Int       @default(0)
+  createdAt        DateTime  @default(now())
+  sessions         Session[]
+  projects         Project[]
+
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  // Seul le hash SHA-256 du token est stocké, jamais le token en clair.
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@map("sessions")
+}
+
+model Project {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title           String   @default("Vidéo sans titre")
+  sourceType      String   @default("upload") // upload | youtube
+  sourceUrl       String?
+  durationSeconds Int      @default(0)
+  clipCount       Int      @default(5)
+  clipDuration    String   @default("auto") // auto | moins30 | 30-60 | 60-90
+  status          String   @default("draft")
+  createdAt       DateTime @default(now())
+  clips           Clip[]
+
+  @@map("projects")
+}
+
+model Clip {
+  id          String   @id @default(cuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  position    Int      @default(0)
+  title       String   @default("Moment")
+  startSecond Float    @default(0)
+  endSecond   Float    @default(0)
+  // Score indicatif tant que la sélection n'est pas validée sur le contenu.
+  score       Int      @default(0)
+  caption     String   @default("")
+  createdAt   DateTime @default(now())
+
+  @@map("clips")
+}

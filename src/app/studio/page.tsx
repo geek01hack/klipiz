@@ -1,0 +1,408 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { buildClipPlan, type Word } from "../../lib/clipPlan";
+import { creditsForSeconds, CREDITS_PER_MINUTE } from "../../lib/pricing";
+import { transcribeFile, estimateSeconds } from "../../lib/transcription";
+
+type Clip = { title: string; start: number; end: number; score: number; caption: string };
+type Project = {
+  id: string;
+  title: string;
+  durationSeconds: number;
+  clips: (Clip & { id: string; position: number })[];
+};
+
+const DURATIONS = [
+  { id: "auto", label: "Auto" },
+  { id: "moins30", label: "< 30 s" },
+  { id: "30-60", label: "30-60 s" },
+  { id: "60-90", label: "60-90 s" },
+] as const;
+
+export default function StudioPage() {
+  const [me, setMe] = useState<any>(null);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [tab, setTab] = useState<"upload" | "youtube">("upload");
+  const [file, setFile] = useState<File | null>(null);
+  const [fileUrl, setFileUrl] = useState("");
+  const [duration, setDuration] = useState(0);
+  const [clipCount, setClipCount] = useState(5);
+  const [clipDuration, setClipDuration] = useState<string>("auto");
+  const [clips, setClips] = useState<Clip[]>([]);
+  const [words, setWords] = useState<Word[]>([]);
+  const [transcriptText, setTranscriptText] = useState("");
+  const [pasteText, setPasteText] = useState("");
+  const [model, setModel] = useState<"tiny" | "base">("tiny");
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [ytUrl, setYtUrl] = useState("");
+  const [yt, setYt] = useState<any>(null);
+  const [selected, setSelected] = useState(0);
+  const [exporting, setExporting] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  async function load() {
+    const meRes = await fetch("/api/auth/me").then((r) => r.json()).catch(() => ({}));
+    setMe(meRes.user ?? null);
+    const pRes = await fetch("/api/projects").then((r) => r.json()).catch(() => ({}));
+    if (Array.isArray(pRes.projects)) setProjects(pRes.projects);
+  }
+  useEffect(() => {
+    load();
+  }, []);
+
+  const cost = duration > 0 ? creditsForSeconds(duration) : 0;
+
+  function onFile(f: File | undefined) {
+    if (!f) return;
+    setFile(f);
+    setWords([]);
+    setTranscriptText("");
+    setClips([]);
+    const url = URL.createObjectURL(f);
+    setFileUrl(url);
+    const v = document.createElement("video");
+    v.preload = "metadata";
+    v.onloadedmetadata = () => setDuration(Math.round(v.duration));
+    v.src = url;
+  }
+
+  async function transcribe() {
+    if (!file) return setError("Importe d'abord une vidéo.");
+    setError("");
+    setBusy(true);
+    try {
+      const est = estimateSeconds(duration, model, /iPhone|Android/i.test(navigator.userAgent));
+      setStatus(`Transcription estimée : environ ${est} s avec le modèle ${model === "tiny" ? "Tiny" : "Base"}. Le modèle se télécharge une fois (~40 Mo Tiny, ~75 Mo Base), puis reste en cache.`);
+      const result = await transcribeFile(file, model, (step) => setStatus(step));
+      setWords(result.words);
+      setTranscriptText(result.text);
+      setStatus(`Transcription terminée (${result.words.length} mots horodatés, modèle ${result.model}). Ton fichier n'a pas quitté ton navigateur.`);
+      const plan = buildClipPlan(duration, clipCount, clipDuration as any, result.words);
+      setClips(plan);
+    } catch (e: any) {
+      setError(`Transcription impossible : ${e?.message || "erreur inconnue"}. Essaie le modèle Tiny, ou colle ton texte en secours.`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function usePastedText() {
+    if (!pasteText.trim()) return setError("Colle d'abord ton texte.");
+    const raw = pasteText.trim().split(/\s+/);
+    const fake: Word[] = raw.map((t, i) => ({
+      text: t,
+      start: (i / raw.length) * duration,
+      end: ((i + 1) / raw.length) * duration,
+    }));
+    setWords(fake);
+    setTranscriptText(pasteText.trim());
+    setClips(buildClipPlan(duration, clipCount, clipDuration as any, fake));
+    setStatus("Texte collé utilisé comme transcription de secours. Les timecodes sont répartis sur la durée : moins précis que Whisper.");
+  }
+
+  function previewPlan() {
+    if (!duration) return setError("Importe une vidéo ou analyse une URL YouTube d'abord.");
+    setClips(buildClipPlan(duration, clipCount, clipDuration as any, words.length ? words : undefined));
+    setStatus(words.length ? "Clips calculés sur les vrais timecodes des paroles." : "Clips calculés par découpage régulier (indicatif, sans transcription).");
+  }
+
+  async function generate() {
+    if (!duration) return setError("Importe une vidéo ou analyse une URL YouTube d'abord.");
+    setError("");
+    setBusy(true);
+    try {
+      const res = await fetch("/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: file?.name || yt?.title || "Vidéo sans titre",
+          sourceType: tab,
+          sourceUrl: tab === "youtube" ? ytUrl : undefined,
+          durationSeconds: duration,
+          clipCount,
+          clipDuration,
+          words: words.length ? words : undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) return setError(data.error || "Génération impossible.");
+      setClips(data.project.clips);
+      setStatus(`Clips générés, ${data.cost} crédits débités. Score indicatif, à vérifier sur tes vidéos.`);
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function analyzeYoutube() {
+    if (!ytUrl.trim()) return setError("Colle une URL YouTube.");
+    setError("");
+    setBusy(true);
+    setYt(null);
+    try {
+      const res = await fetch("/api/youtube/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: ytUrl }),
+      });
+      const data = await res.json();
+      if (!res.ok) return setError(data.error || "Analyse impossible.");
+      setYt(data);
+      setDuration(Math.round(data.durationSeconds || 0));
+      const ws: Word[] = (data.segments || []).map((s: any) => ({
+        text: s.text,
+        start: s.start,
+        end: s.start + (s.dur || 1),
+      }));
+      setWords(ws);
+      setTranscriptText(ws.map((w) => w.text).join(" "));
+      setClips(buildClipPlan(data.durationSeconds || 0, clipCount, clipDuration as any, ws));
+      setStatus(`Vidéo trouvée : « ${data.title} », ${Math.round(data.durationSeconds)} s, ${data.segments.length} segments de sous-titres.`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function updateCaption(i: number, text: string) {
+    setClips((cs) => cs.map((c, j) => (j === i ? { ...c, caption: text } : c)));
+  }
+
+  // Export WebM 9:16 : on rejoue le clip dans le navigateur, on dessine
+  // la vidéo recadrée + le sous-titre sur un canvas, on enregistre.
+  async function exportClip(i: number) {
+    const clip = clips[i];
+    const video = videoRef.current;
+    if (!clip || !video || !fileUrl) {
+      return setError("Export disponible seulement pour une vidéo importée (fichier), pas pour une URL YouTube.");
+    }
+    setExporting(true);
+    setError("");
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = 540;
+      canvas.height = 960;
+      const ctx = canvas.getContext("2d")!;
+      const stream = canvas.captureStream(30);
+      const rec = new MediaRecorder(stream, { mimeType: "video/webm" });
+      const chunks: Blob[] = [];
+      rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      const done = new Promise<void>((resolve) => (rec.onstop = () => resolve()));
+      video.currentTime = clip.start;
+      await new Promise<void>((resolve) => {
+        video.onseeked = () => resolve();
+      });
+      await video.play();
+      rec.start();
+      const draw = () => {
+        const vw = video.videoWidth;
+        const vh = video.videoHeight;
+        const scale = Math.max(canvas.width / vw, canvas.height / vh);
+        const dw = vw * scale;
+        const dh = vh * scale;
+        ctx.fillStyle = "#000";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(video, (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh);
+        ctx.fillStyle = "rgba(0,0,0,0.55)";
+        ctx.fillRect(20, 780, 500, 110);
+        ctx.fillStyle = "#fff";
+        ctx.font = "bold 30px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        const text = (clip.caption || clip.title).slice(0, 90);
+        ctx.fillText(text, 270, 845, 480);
+      };
+      const timer = setInterval(draw, 1000 / 30);
+      await new Promise<void>((resolve) => setTimeout(resolve, Math.min(15000, (clip.end - clip.start) * 1000)));
+      clearInterval(timer);
+      video.pause();
+      rec.stop();
+      await done;
+      const blob = new Blob(chunks, { type: "video/webm" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `klipiz-clip-${i + 1}.webm`;
+      a.click();
+      setStatus("Clip exporté en WebM 9:16, avec sous-titres incrustés.");
+    } catch (e: any) {
+      setError(`Export impossible : ${e?.message || "erreur inconnue"}.`);
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  if (me === null) {
+    return (
+      <div className="py-12">
+        <h1 className="text-2xl font-bold">Studio</h1>
+        <p className="mt-4">
+          Connecte-toi pour utiliser le studio.{" "}
+          <Link className="font-semibold underline" href="/login">Se connecter</Link> ou{" "}
+          <Link className="font-semibold underline" href="/inscription">créer un compte gratuit (330 crédits)</Link>.
+        </p>
+      </div>
+    );
+  }
+
+  const current = clips[selected];
+
+  return (
+    <div className="py-8">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">Studio</h1>
+        <p className="rounded bg-white px-3 py-1.5 text-sm font-semibold">
+          Solde : {me.totalCredits} crédits ({me.creditsMonthly} mensuels + {me.creditsPurchased} achetés) — Plan {me.plan}
+        </p>
+      </div>
+
+      <div className="mt-4 rounded-xl border bg-yellow-50 p-4 text-sm">
+        <p className="font-bold">Ce qu&apos;on peut faire avec une URL YouTube aujourd&apos;hui</p>
+        <p className="mt-1">
+          Récupérer le titre, la durée et les sous-titres déjà présents, gratuitement. Le
+          téléchargement direct YouTube n&apos;est pas possible dans un navigateur. Chemin légal
+          et gratuit : télécharge ta propre vidéo depuis YouTube Studio, puis importe-la ici.
+          Option serveur à part (non branchée) : yt-dlp / Cobalt auto-hébergé.
+        </p>
+      </div>
+
+      <div className="mt-6 flex gap-2">
+        <button onClick={() => setTab("upload")} className={`rounded px-4 py-2 font-semibold ${tab === "upload" ? "bg-nuit text-white" : "bg-white border"}`}>Importer un fichier</button>
+        <button onClick={() => setTab("youtube")} className={`rounded px-4 py-2 font-semibold ${tab === "youtube" ? "bg-nuit text-white" : "bg-white border"}`}>URL YouTube</button>
+      </div>
+
+      {tab === "upload" ? (
+        <div className="mt-4 rounded-xl border bg-white p-4">
+          <label className="block text-sm font-semibold">
+            Vidéo (mp4, webm, mov…)
+            <input className="mt-2 block w-full" type="file" accept="video/*" onChange={(e) => onFile(e.target.files?.[0])} />
+          </label>
+          {file && <p className="mt-2 text-sm">{file.name} — durée : {duration} s</p>}
+          {fileUrl && <video ref={videoRef} src={fileUrl} controls className="mt-4 max-h-80 w-full rounded bg-black" />}
+        </div>
+      ) : (
+        <div className="mt-4 rounded-xl border bg-white p-4">
+          <label className="block text-sm font-semibold">
+            URL YouTube
+            <input className="mt-2 w-full rounded border px-3 py-2" placeholder="https://www.youtube.com/watch?v=…" value={ytUrl} onChange={(e) => setYtUrl(e.target.value)} />
+          </label>
+          <button onClick={analyzeYoutube} disabled={busy} className="mt-3 rounded bg-nuit px-4 py-2 font-semibold text-white disabled:opacity-50">
+            Analyser cette vidéo (gratuit, en test)
+          </button>
+          {yt && <p className="mt-2 text-sm">« {yt.title} » — {Math.round(yt.durationSeconds)} s — sous-titres : oui.</p>}
+        </div>
+      )}
+
+      <div className="mt-6 grid gap-4 md:grid-cols-2">
+        <div className="rounded-xl border bg-white p-4">
+          <h2 className="font-bold">Transcription gratuite (Whisper, dans ton navigateur)</h2>
+          <p className="mt-1 text-sm text-gray-600">
+            Ton fichier ne part pas sur un serveur. Modèle :{" "}
+            <select className="rounded border px-2 py-1" value={model} onChange={(e) => setModel(e.target.value as any)}>
+              <option value="tiny">Tiny (~40 Mo, plus rapide)</option>
+              <option value="base">Base (~75 Mo, plus précis)</option>
+            </select>
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button onClick={transcribe} disabled={busy || !file} className="rounded bg-nuit px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+              Transcrire ma vidéo
+            </button>
+            <button onClick={previewPlan} className="rounded border px-4 py-2 text-sm font-semibold">Aperçu des clips sans transcription</button>
+          </div>
+          <label className="mt-4 block text-sm font-semibold">
+            Ou colle ton texte (secours)
+            <textarea className="mt-1 w-full rounded border px-3 py-2" rows={3} value={pasteText} onChange={(e) => setPasteText(e.target.value)} placeholder="Colle ici le texte de ta vidéo…" />
+          </label>
+          <button onClick={usePastedText} className="mt-2 rounded border px-4 py-2 text-sm font-semibold">Utiliser ce texte</button>
+          {transcriptText && <p className="mt-3 text-sm text-gray-700">Transcription : {transcriptText.slice(0, 300)}{transcriptText.length > 300 ? "…" : ""}</p>}
+        </div>
+
+        <div className="rounded-xl border bg-white p-4">
+          <h2 className="font-bold">Nombre et durée des clips</h2>
+          <p className="mt-2 text-sm">Nombre de clips voulus :</p>
+          <div className="mt-1 flex flex-wrap gap-2">
+            {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
+              <button key={n} onClick={() => setClipCount(n)} aria-label={`${n} clips`} className={`h-9 w-9 rounded border font-semibold ${clipCount === n ? "bg-nuit text-white" : "bg-white"}`}>
+                {n}
+              </button>
+            ))}
+          </div>
+          <p className="mt-4 text-sm">Durée des clips :</p>
+          <div className="mt-1 flex flex-wrap gap-2">
+            {DURATIONS.map((d) => (
+              <button key={d.id} onClick={() => setClipDuration(d.id)} className={`rounded border px-3 py-1.5 text-sm font-semibold ${clipDuration === d.id ? "bg-nuit text-white" : "bg-white"}`}>
+                {d.label}
+              </button>
+            ))}
+          </div>
+          <div className="mt-4 rounded bg-creme p-3 text-sm">
+            <p><strong>Récapitulatif avant lancement</strong></p>
+            <p>Clips demandés : {clipCount} — Durée : {DURATIONS.find((d) => d.id === clipDuration)?.label}</p>
+            <p>Durée de la vidéo : {duration} s — Coût : {cost} crédits (33 crédits = 1 minute)</p>
+            <p>Solde après : {Math.max(0, me.totalCredits - cost)} crédits</p>
+          </div>
+          {error && <p className="mt-3 text-sm text-red-700">{error}</p>}
+          {status && <p className="mt-3 text-sm text-green-800">{status}</p>}
+          <button onClick={generate} disabled={busy || !duration} className="mt-4 w-full rounded bg-nuit px-4 py-2 font-semibold text-white disabled:opacity-50">
+            {busy ? "Génération…" : `Générer ${clipCount} clip${clipCount > 1 ? "s" : ""} — ${cost} crédits`}
+          </button>
+          <p className="mt-2 text-xs text-gray-500">
+            Score de viralité : indicatif. Les clips suivent les paroles transcrites quand elles sont disponibles.
+          </p>
+        </div>
+      </div>
+
+      {clips.length > 0 && (
+        <div className="mt-8">
+          <h2 className="text-xl font-bold">Clips ({clips.length})</h2>
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            <div className="space-y-2">
+              {clips.map((c, i) => (
+                <button key={i} onClick={() => setSelected(i)} className={`block w-full rounded-xl border p-3 text-left ${selected === i ? "border-nuit bg-white ring-2 ring-nuit" : "bg-white"}`}>
+                  <p className="font-semibold">{c.title}</p>
+                  <p className="text-sm text-gray-600">
+                    {Math.round(c.start)} s → {Math.round(c.end)} s — score indicatif : {c.score}/100
+                  </p>
+                </button>
+              ))}
+            </div>
+            {current && (
+              <div className="rounded-xl border bg-white p-4">
+                <div className="mx-auto aspect-[9/16] max-w-[240px] overflow-hidden rounded bg-black">
+                  {fileUrl ? (
+                    <video src={fileUrl} controls className="h-full w-full object-cover" />
+                  ) : (
+                    <div className="flex h-full items-center justify-center p-4 text-center text-sm text-white">
+                      Aperçu 9:16 — importe un fichier vidéo pour voir et exporter le clip.
+                    </div>
+                  )}
+                </div>
+                <label className="mt-4 block text-sm font-semibold">
+                  Sous-titre (modifiable)
+                  <textarea className="mt-1 w-full rounded border px-3 py-2" rows={3} value={current.caption || current.title} onChange={(e) => updateCaption(selected, e.target.value)} />
+                </label>
+                <button onClick={() => exportClip(selected)} disabled={exporting || !fileUrl} className="mt-3 w-full rounded bg-nuit px-4 py-2 font-semibold text-white disabled:opacity-50">
+                  {exporting ? "Export…" : "Exporter ce clip en WebM 9:16"}
+                </button>
+                {!fileUrl && <p className="mt-2 text-xs text-gray-500">Export indisponible pour une URL YouTube : importe le fichier vidéo.</p>}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {projects.length > 0 && (
+        <div className="mt-8">
+          <h2 className="text-xl font-bold">Mes clips (projets enregistrés)</h2>
+          <ul className="mt-3 space-y-2">
+            {projects.map((p) => (
+              <li key={p.id} className="rounded-xl border bg-white p-3 text-sm">
+                <strong>{p.title}</strong> — {p.durationSeconds} s — {p.clips.length} clips
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
