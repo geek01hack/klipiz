@@ -16,6 +16,21 @@ export default function Header() {
       .catch(() => setMe(null));
   }, []);
 
+  // CORRIGÉ (1er déc.) : l'en-tête ne se rafraîchissait jamais après un
+  // débit (il affichait encore 330 crédits après une génération).
+  // Le studio et /compte envoient « klipiz:credits-changed » après chaque
+  // débit / crédit : l'en-tête recharge alors le solde.
+  useEffect(() => {
+    const refresh = () => {
+      fetch("/api/auth/me")
+        .then((r) => r.json())
+        .then((d) => setMe(d.user ?? null))
+        .catch(() => undefined);
+    };
+    window.addEventListener("klipiz:credits-changed", refresh);
+    return () => window.removeEventListener("klipiz:credits-changed", refresh);
+  }, []);
+
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
     // Efface aussi la session NextAuth (connexion Google).

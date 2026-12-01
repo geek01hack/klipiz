@@ -5,6 +5,12 @@ import { PLANS, PACKS, type PlanId, type PackId } from "../../../lib/pricing";
 import { saspayConfigured } from "../../../lib/saspay";
 
 // GET : solde du compte connecté.
+// CORRIGÉ (1er déc.) : la page /compte affichait un texte statique
+// parlant de DEMO_MODE=true même en production. On expose ici la vraie
+// valeur : le mode démo n'est actif qu'en développement ET avec
+// DEMO_MODE=true (en production, la route POST refuse toujours le mode
+// démo, voir ci-dessous). La page /compte n'affiche le texte démo que
+// quand demoMode est vraiment true.
 export async function GET() {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Connecte-toi d'abord." }, { status: 401 });
@@ -15,6 +21,7 @@ export async function GET() {
     creditsPurchased: fresh.creditsPurchased,
     totalCredits: totalCredits(fresh),
     saspayConfigured: saspayConfigured(),
+    demoMode: process.env.NODE_ENV !== "production" && process.env.DEMO_MODE === "true",
   });
 }
 

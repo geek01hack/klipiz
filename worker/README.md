@@ -28,6 +28,38 @@ shell : yt-dlp est lancé avec `execFile` (arguments, pas de shell).
 | `PORT` | Non | Port d'écoute (défaut 3001 ; Railway/Render l'injectent) |
 | `YTDLP_SHARED_SECRET` | Recommandé | Secret partagé, même valeur que `YTDLP_WORKER_SECRET` côté app. Si défini, l'app doit envoyer l'en-tête `X-Klipiz-Worker-Key`. Sans lui, n'importe qui peut appeler le worker. |
 | `YTDLP_BIN` | Non | Chemin de yt-dlp (défaut `yt-dlp`) |
+| `YTDLP_COOKIES_B64` | Non | Contenu base64 d'un fichier `cookies.txt` (format Netscape, voir ci-dessous). Le worker le décode au démarrage dans un fichier temporaire en mode 0600. |
+| `YTDLP_COOKIES_FILE` | Non | Chemin d'un fichier `cookies.txt` déjà présent sur le serveur (ex. Secret File Render). Prioritaire sur `YTDLP_COOKIES_B64` s'il existe. |
+
+## Cookies YouTube (optionnel, anti-robot)
+
+YouTube bloque parfois les téléchargements depuis l'IP d'un serveur
+(« Sign in to confirm you're not a bot ») : ça a marché un matin, puis
+bloqué l'après-midi, sur le même serveur. Des cookies YouTube valides
+réduisent ces blocages, sans les supprimer à coup sûr.
+
+1. Dans ton navigateur, avec une extension d'export de cookies
+   (ex. « Get cookies.txt LOCALLY »), exporte les cookies de
+   `youtube.com` en fichier `cookies.txt` (format Netscape).
+   Utilise de préférence un compte YouTube dédié au téléchargement de
+   tes propres vidéos, pas ton compte principal.
+2. Encode le fichier en base64 (sans retour à la ligne) :
+   `base64 -w0 cookies.txt` (Linux) ou `base64 -i cookies.txt` (Mac).
+3. Dans Render (service `klipiz-worker`), ajoute la variable
+   `YTDLP_COOKIES_B64` avec cette valeur, puis redéploie.
+   Alternative : monte le fichier comme Secret File Render et mets son
+   chemin dans `YTDLP_COOKIES_FILE`.
+4. Vérifie : `GET {URL}/health` doit répondre
+   `"cookiesConfigured": true` (booléen seulement, aucun contenu
+   de cookie n'est exposé).
+
+**Règles : ne jamais commiter de cookies** (ni dans le code, ni dans
+`.env`, ni dans Git). Les cookies expirent : quand YouTube rebloque,
+il faut en exporter de nouveaux. Les cookies ne servent qu'à
+télécharger des vidéos auxquelles tu as accès ; le chemin propre reste
+tes propres vidéos, importées depuis YouTube Studio. Sans cookies, le
+worker garde son comportement actuel : message clair « vérification
+anti-robot… sans cookies ».
 
 ## Déploiement sur Railway (~5 $/mois)
 

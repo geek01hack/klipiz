@@ -44,7 +44,24 @@ export default function StudioPage() {
   const [ytDownloaded, setYtDownloaded] = useState(false);
   const [selected, setSelected] = useState(0);
   const [exporting, setExporting] = useState(false);
+  // CORRIGÉ (1er déc.) : après une génération, le récapitulatif
+  // « Solde après » soustrayait le coût une deuxième fois du solde déjà
+  // débité (264 − 66 = 198 affiché au lieu de 264). On mémorise le solde
+  // AVANT le débit : tant que les paramètres (durée, nombre, durée des
+  // clips) n'ont pas changé, le solde affiché est celui déjà débité.
+  const [genSummary, setGenSummary] = useState<{
+    cost: number;
+    balanceBefore: number;
+    duration: number;
+    clipCount: number;
+    clipDuration: string;
+  } | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+
+  // Les paramètres ont changé : le récapitulatif repart du solde actuel.
+  useEffect(() => {
+    setGenSummary(null);
+  }, [duration, clipCount, clipDuration]);
 
   async function load() {
     const meRes = await fetch("/api/auth/me").then((r) => r.json()).catch(() => ({}));
@@ -125,10 +142,30 @@ export default function StudioPage() {
     setStatus(words.length ? "Clips calculés sur les vrais timecodes des paroles." : "Clips calculés par découpage régulier (indicatif, sans transcription).");
   }
 
+  // CORRIGÉ (1er déc.) : le serveur renvoie les clips avec les champs
+  // Prisma startSecond / endSecond, pas start / end. L'ancienne version
+  // faisait setClips(data.project.clips) tel quel : c.start était
+  // undefined, Math.round(undefined) = NaN, d'où l'affichage
+  // « NaNs → NaNs » juste après la génération. On convertit ici, et on
+  // refuse tout clip dont les bornes ne sont pas des nombres finis.
+  function toClientClip(c: any): Clip | null {
+    const start = Number(c?.startSecond ?? c?.start);
+    const end = Number(c?.endSecond ?? c?.end);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
+    return {
+      title: String(c?.title || "Moment"),
+      start,
+      end,
+      score: Number.isFinite(Number(c?.score)) ? Number(c.score) : 60,
+      caption: String(c?.caption || ""),
+    };
+  }
+
   async function generate() {
     if (!duration) return setError("Importe une vidéo ou analyse une URL YouTube d'abord.");
     setError("");
     setBusy(true);
+    const balanceBefore = me?.totalCredits ?? 0;
     try {
       const res = await fetch("/api/projects", {
         method: "POST",
@@ -145,10 +182,15 @@ export default function StudioPage() {
       });
       const data = await res.json();
       if (!res.ok) return setError(data.error || "Génération impossible.");
-      if (!data.project?.clips) return setError("Génération impossible : réponse du serveur incomplète.");
-      setClips(data.project.clips);
+      if (!Array.isArray(data.project?.clips)) return setError("Génération impossible : réponse du serveur incomplète.");
+      const converted = data.project.clips.map(toClientClip).filter((c: Clip | null): c is Clip => c !== null);
+      if (converted.length === 0) return setError("Génération impossible : le serveur a renvoyé des clips sans timecodes valides.");
+      setClips(converted);
+      setGenSummary({ cost: data.cost, balanceBefore, duration, clipCount, clipDuration });
       setStatus(`Clips générés, ${data.cost} crédits débités. Score indicatif, à vérifier sur tes vidéos.`);
       await load();
+      // L'en-tête affiche le solde : on le prévient de se rafraîchir.
+      window.dispatchEvent(new Event("klipiz:credits-changed"));
     } finally {
       setBusy(false);
     }
@@ -481,7 +523,11 @@ export default function StudioPage() {
             <p><strong>Récapitulatif avant lancement</strong></p>
             <p>Clips demandés : {clipCount} — Durée : {DURATIONS.find((d) => d.id === clipDuration)?.label}</p>
             <p>Durée de la vidéo : {duration} s — Coût : {cost} crédits (33 crédits = 1 minute)</p>
-            <p>Solde après : {Math.max(0, me.totalCredits - cost)} crédits</p>
+            {genSummary && genSummary.duration === duration && genSummary.clipCount === clipCount && genSummary.clipDuration === clipDuration ? (
+              <p>Solde actuel : {Math.max(0, genSummary.balanceBefore - genSummary.cost)} crédits (déjà débité)</p>
+            ) : (
+              <p>Solde après : {Math.max(0, me.totalCredits - cost)} crédits</p>
+            )}
           </div>
           {error && <p className="mt-3 rounded-lg border border-coral px-4 py-3 text-sm font-semibold text-coral">{error}</p>}
           {status && <p className="mt-3 text-sm text-dim">{status}</p>}
@@ -503,7 +549,9 @@ export default function StudioPage() {
                 <button key={i} onClick={() => setSelected(i)} className={`block w-full rounded-[14px] border p-4 text-left ${selected === i ? "border-accent bg-surface ring-2 ring-accent" : "border-border bg-surface"}`}>
                   <p className="font-display font-bold">{c.title}</p>
                   <p className="text-sm text-dim">
-                    {Math.round(c.start)} s → {Math.round(c.end)} s
+                    {Number.isFinite(c.start) && Number.isFinite(c.end)
+                      ? `${Math.round(c.start)} s → ${Math.round(c.end)} s`
+                      : "Plage indisponible — régénère les clips."}
                   </p>
                   <span className="mt-2 inline-flex rounded-full bg-coral px-2.5 py-1 text-xs font-bold text-white">★ {c.score}/100 viralité indicative (démo)</span>
                 </button>

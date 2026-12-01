@@ -8,10 +8,16 @@ export default function ComptePage() {
   const [me, setMe] = useState<any>(null);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  // CORRIGÉ (1er déc.) : vrai état du mode démo, lu côté serveur
+  // (GET /api/credits). Avant, le texte ci-dessous parlait de
+  // DEMO_MODE=true en dur, même en production où la démo est refusée.
+  const [demoMode, setDemoMode] = useState(false);
 
   async function load() {
     const r = await fetch("/api/auth/me").then((x) => x.json()).catch(() => ({}));
     setMe(r.user ?? null);
+    const c = await fetch("/api/credits").then((x) => x.json()).catch(() => ({}));
+    if (typeof c.demoMode === "boolean") setDemoMode(c.demoMode);
   }
   useEffect(() => {
     load();
@@ -60,6 +66,9 @@ export default function ComptePage() {
     setBusy(false);
     setMsg(data.message || data.error || "");
     await load();
+    // L'en-tête affiche le solde : on le prévient de se rafraîchir
+    // (utile en démo, quand l'activation crédite sans paiement).
+    window.dispatchEvent(new Event("klipiz:credits-changed"));
   }
 
   async function logout() {
@@ -96,10 +105,12 @@ export default function ComptePage() {
         <p className="mt-1 text-sm">Deux choix : passer au plan supérieur, ou acheter un pack.</p>
         {msg && <p className="mt-2 rounded-lg bg-surface2 p-3 text-sm">{msg}</p>}
         <p className="mt-2 text-xs text-dim">
-          Paiement SasPay (Mobile Money / carte, voir src/lib/saspay.ts). En production,
-          l&apos;activation se fait après vérification du paiement côté serveur.
-          En développement avec DEMO_MODE=true, les boutons ci-dessous créditent
-          le compte sans paiement, pour tester.
+          Paiement SasPay (Mobile Money / carte, voir src/lib/saspay.ts).
+          {demoMode ? (
+            <> Les paiements SasPay sont en mode DEMO_MODE=true (paiement de test, sans argent réel) : en développement seulement, les boutons ci-dessous créditent le compte sans paiement, pour tester.</>
+          ) : (
+            <> En production, l&apos;activation se fait après vérification du paiement côté serveur. Aucun crédit sans paiement vérifié.</>
+          )}
         </p>
       </div>
 

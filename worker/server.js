@@ -11,6 +11,9 @@
 // - Pas de playlists, durée max 2 h, taille max 500 Mo.
 // - Secret partagé optionnel (YTDLP_SHARED_SECRET) : si défini, l'appelant
 //   doit envoyer l'en-tête X-Klipiz-Worker-Key.
+// - Cookies YouTube optionnels (YTDLP_COOKIES_B64 / YTDLP_COOKIES_FILE) :
+//   ils ne sont jamais journalisés ni renvoyés ; le fichier temporaire
+//   décodé est en mode 0600. Voir README.md, section « Cookies YouTube ».
 // - Les journaux ne contiennent ni mot de passe ni clé (seulement
 //   l'ID vidéo, la taille et la durée).
 "use strict";
@@ -29,6 +32,55 @@ const DOWNLOAD_TIMEOUT_MS = 5 * 60 * 1000; // 5 min max par téléchargement
 const MAX_CONCURRENT = 2; // pour ne pas saturer un petit serveur à 5 $/mois
 const SHARED_SECRET = process.env.YTDLP_SHARED_SECRET || "";
 const YTDLP_BIN = process.env.YTDLP_BIN || "yt-dlp";
+
+// CORRIGÉ (1er déc.) : YouTube bloque parfois le téléchargement sur
+// l'IP du serveur (« Sign in to confirm you're not a bot ») — ça a
+// marché le matin (Rick Astley, 20,1 Mo), puis bloqué l'après-midi.
+// Support OPTIONNEL des cookies YouTube, sans jamais les commiter :
+// - YTDLP_COOKIES_B64 : contenu base64 d'un fichier cookies.txt
+//   (format Netscape, exporté depuis un navigateur). Le worker le
+//   décode au démarrage dans un fichier temporaire (mode 0600).
+// - YTDLP_COOKIES_FILE : chemin d'un fichier cookies.txt déjà monté
+//   sur le serveur (Render : Secret File, par exemple).
+// Sans cookies, le comportement ne change pas (message clair anti-robot).
+// Aucun cookie n'est jamais écrit dans les journaux ni renvoyé au client.
+const COOKIES_B64 = process.env.YTDLP_COOKIES_B64 || "";
+const COOKIES_FILE = process.env.YTDLP_COOKIES_FILE || "";
+let cookiesPath = "";
+let cookiesConfigured = false;
+
+function setupCookies() {
+  if (COOKIES_FILE) {
+    if (fs.existsSync(COOKIES_FILE)) {
+      cookiesPath = COOKIES_FILE;
+      cookiesConfigured = true;
+      log("cookies YouTube : configurés (fichier YTDLP_COOKIES_FILE)");
+    } else {
+      log("cookies YouTube : YTDLP_COOKIES_FILE introuvable, ignoré :", COOKIES_FILE);
+    }
+    return;
+  }
+  if (COOKIES_B64) {
+    try {
+      const decoded = Buffer.from(COOKIES_B64, "base64").toString("utf8");
+      // Un fichier cookies.txt Netscape contient des lignes séparées par
+      // des tabulations (ou l'en-tête « # Netscape HTTP Cookie File »).
+      if (!decoded.includes("\t") && !decoded.includes("# Netscape HTTP Cookie File")) {
+        throw new Error("contenu non reconnu (pas un fichier cookies.txt Netscape)");
+      }
+      const tmp = path.join(os.tmpdir(), `klipiz-cookies-${crypto.randomBytes(8).toString("hex")}.txt`);
+      fs.writeFileSync(tmp, decoded, { mode: 0o600 });
+      cookiesPath = tmp;
+      cookiesConfigured = true;
+      log("cookies YouTube : configurés (via YTDLP_COOKIES_B64)");
+    } catch (e) {
+      log("cookies YouTube : YTDLP_COOKIES_B64 invalide, ignoré :", e.message);
+    }
+    return;
+  }
+  log("cookies YouTube : non configurés (téléchargement sans cookies)");
+}
+setupCookies();
 
 const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
@@ -91,6 +143,9 @@ function downloadVideo(videoId) {
       "--no-playlist",
       "--no-warnings",
       "--no-progress",
+      // Cookies YouTube optionnels (voir setupCookies) : quand ils sont
+      // configurés, yt-dlp les envoie et YouTube bloque moins souvent.
+      ...(cookiesConfigured ? ["--cookies", cookiesPath] : []),
       "--match-filter",
       `duration < ${MAX_DURATION_SECONDS}`,
       "--max-filesize",
@@ -116,6 +171,9 @@ function downloadVideo(videoId) {
           return reject(new Error("Téléchargement trop long (plus de 5 minutes) : vidéo trop lourde ou connexion trop lente."));
         }
         if (/Sign in to confirm|not a bot|cookies-from-browser/i.test(stderrText)) {
+          if (cookiesConfigured) {
+            return reject(new Error("YouTube demande une vérification anti-robot même avec les cookies configurés sur ce serveur : cette vidéo ne peut pas être téléchargée ici. Essaie ta propre vidéo importée depuis YouTube Studio."));
+          }
           return reject(new Error("YouTube demande une vérification anti-robot sur ce serveur : cette vidéo ne peut pas être téléchargée sans cookies. Essaie ta propre vidéo importée depuis YouTube Studio."));
         }
         if (/File is larger|exceeds the limit/i.test(stderrText)) {
@@ -167,6 +225,8 @@ const server = http.createServer(async (req, res) => {
         ytDlp: ytDlpVersion,
         ffmpeg: ffmpegAvailable,
         activeDownloads,
+        // Booléen seulement : aucun contenu de cookie n'est exposé.
+        cookiesConfigured,
       });
     }
 
