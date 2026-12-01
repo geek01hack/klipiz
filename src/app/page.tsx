@@ -1,32 +1,51 @@
 import Link from "next/link";
 import Pricing from "../components/Pricing";
+import { FAQS, faqJsonLd } from "../lib/faq";
 
-const FAQS = [
-  {
-    q: "Combien coûte Klipiz ?",
-    a: "Essai gratuit : 330 crédits, 10 minutes, sans carte. Puis Base 2 000 FCFA/mois (330 crédits), Créateur 5 900 FCFA/mois (990 crédits), Pro 16 000 FCFA/mois (2 970 crédits). 33 crédits = 1 minute de vidéo source.",
-  },
-  {
-    q: "Que se passe-t-il quand mes crédits sont épuisés ?",
-    a: "Deux choix : passer au plan supérieur, ou acheter un pack de crédits (165 crédits à 1 000 FCFA, 330 à 2 000 FCFA, 990 à 5 900 FCFA). Les crédits achetés n'expirent jamais. Aucun clip n'est vendu séparément à l'unité.",
-  },
-  {
-    q: "La transcription est-elle gratuite ?",
-    a: "Oui, dans ton navigateur, avec Whisper (Tiny puis Base), en français, avec horodatage mot à mot. Ton fichier ne part pas sur un serveur. Le modèle se télécharge une fois, puis reste en cache. Tu peux aussi coller ton texte à la place.",
-  },
-  {
-    q: "Et une vidéo YouTube ?",
-    a: "Colle son URL dans le studio : Klipiz récupère le titre, la durée et les sous-titres déjà présents, gratuitement. Si la vidéo n'a pas de sous-titres, Klipiz le dit clairement et n'invente rien. Tu peux aussi télécharger la vidéo depuis le studio (bouton après l'analyse) pour la transcrire et exporter les clips ; sinon, télécharge ta propre vidéo depuis YouTube Studio, puis importe-la. Télécharger une vidéo dépend de ses droits et des conditions YouTube.",
-  },
-  {
-    q: "Mes vidéos sont-elles gardées ?",
-    a: "Non. Le traitement se fait dans ton navigateur quand c'est possible : ton fichier n'est jamais envoyé sur un serveur pour la transcription. Les clips générés restent dans ton compte.",
-  },
-  {
-    q: "Le score de viralité est-il fiable ?",
-    a: "Non, pas encore : il est indicatif. Les clips suivent les vrais timecodes des paroles quand la transcription est disponible, mais le score reste une indication, pas une promesse de vues.",
-  },
-];
+// Données structurées SoftwareApplication (schema.org) : nom, description,
+// prix en FCFA (devise XOF), offre gratuite de 330 crédits. Chiffres réels
+// uniquement, pas de note ni d'avis inventés.
+const SOFTWARE_JSON_LD = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: "Klipiz",
+  applicationCategory: "MultimediaApplication",
+  operatingSystem: "Web",
+  inLanguage: "fr",
+  url: "https://klipiz.vercel.app/",
+  description:
+    "Klipiz découpe une longue vidéo en clips verticaux 9:16 sous-titrés en français, pour créateurs et formateurs. 33 crédits = 1 minute de vidéo source.",
+  offers: [
+    {
+      "@type": "Offer",
+      name: "Essai gratuit",
+      price: "0",
+      priceCurrency: "XOF",
+      description: "330 crédits offerts une seule fois à l'inscription, soit 10 minutes de vidéo, sans carte.",
+    },
+    {
+      "@type": "Offer",
+      name: "Base",
+      price: "2000",
+      priceCurrency: "XOF",
+      description: "330 crédits par mois, soit 10 minutes de vidéo.",
+    },
+    {
+      "@type": "Offer",
+      name: "Créateur",
+      price: "5900",
+      priceCurrency: "XOF",
+      description: "990 crédits par mois, soit 30 minutes de vidéo.",
+    },
+    {
+      "@type": "Offer",
+      name: "Pro",
+      price: "16000",
+      priceCurrency: "XOF",
+      description: "2 970 crédits par mois, soit 90 minutes de vidéo.",
+    },
+  ],
+};
 
 const DEMO_WORDS = ["Je", "découpe", "ma", "vidéo", "en", "clips", "sous-titrés"];
 
@@ -61,6 +80,14 @@ const FEATURES = [
 export default function Home() {
   return (
     <div>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(SOFTWARE_JSON_LD) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd()) }}
+      />
       <section className="grid gap-8 py-10 md:grid-cols-2 md:py-14">
         <div>
           <h1 className="font-display text-4xl font-extrabold leading-tight md:text-5xl">
@@ -166,6 +193,11 @@ export default function Home() {
             </details>
           ))}
         </div>
+        <p className="mt-4 text-sm">
+          <Link href="/faq" className="font-semibold text-accent underline">
+            Toutes les questions et réponses sur Klipiz →
+          </Link>
+        </p>
       </section>
 
       <section className="mt-6 rounded-[14px] border border-border bg-surface p-5 text-center">
