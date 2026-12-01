@@ -2,6 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import GoogleButton from "../../components/GoogleButton";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -49,6 +50,14 @@ export default function LoginPage() {
         </div>
         <h1 className="mt-6 font-display text-2xl font-extrabold">Bon retour sur Klipiz</h1>
         <p className="mt-1 text-sm text-dim">Connecte-toi pour retrouver ton studio et tes crédits.</p>
+        <div className="mt-6">
+          <GoogleButton label="Continuer avec Google" />
+          <div className="my-5 flex items-center gap-3 text-xs text-dim">
+            <span className="h-px flex-1 bg-border" />
+            ou avec ton email
+            <span className="h-px flex-1 bg-border" />
+          </div>
+        </div>
         <form onSubmit={submit} className="mt-6 space-y-4">
           <label className="block text-sm font-semibold">
             Email

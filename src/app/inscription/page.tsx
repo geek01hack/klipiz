@@ -2,6 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import GoogleButton from "../../components/GoogleButton";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -48,6 +49,14 @@ export default function SignupPage() {
         <p className="mt-1 text-sm text-dim">
           330 crédits gratuits à l&apos;inscription, soit 10 minutes de vidéo, sans carte.
         </p>
+        <div className="mt-6">
+          <GoogleButton label="S'inscrire avec Google" />
+          <div className="my-5 flex items-center gap-3 text-xs text-dim">
+            <span className="h-px flex-1 bg-border" />
+            ou avec ton email
+            <span className="h-px flex-1 bg-border" />
+          </div>
+        </div>
         <form onSubmit={submit} className="mt-6 space-y-4">
           <label className="block text-sm font-semibold">
             Email

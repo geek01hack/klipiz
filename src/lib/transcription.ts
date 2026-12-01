@@ -21,9 +21,20 @@ async function getPipeline(model: "tiny" | "base") {
   // @ts-ignore — l'option est documentée par Transformers.js
   env.allowLocalModels = false;
   const modelId = model === "base" ? "Xenova/whisper-base" : "Xenova/whisper-tiny";
+  // CORRIGÉ : on ne marque le modèle comme chargé qu'après succès.
+  // Avant, un échec de téléchargement laissait une promesse rejetée en
+  // cache : toutes les tentatives suivantes échouaient sans réessayer.
+  const promise = pipeline("automatic-speech-recognition", modelId);
+  pipelinePromise = promise;
   loadedModel = model;
-  pipelinePromise = pipeline("automatic-speech-recognition", modelId);
-  return pipelinePromise;
+  try {
+    await promise;
+  } catch (e) {
+    pipelinePromise = null;
+    loadedModel = null;
+    throw e;
+  }
+  return promise;
 }
 
 /** Décoder un fichier audio/vidéo en PCM 16 kHz, dans le navigateur. */
@@ -33,6 +44,12 @@ export async function decodeTo16k(file: File, onProgress?: (p: number) => void):
     const buf = await file.arrayBuffer();
     onProgress?.(0.2);
     const audio = await ctx.decodeAudioData(buf);
+    // CORRIGÉ : certains fichiers donnent une durée infinie ou NaN
+    // (métadonnées cassées) : on refuse avec un message clair au lieu
+    // de planter OfflineAudioContext.
+    if (!Number.isFinite(audio.duration) || audio.duration <= 0 || audio.duration > 6 * 60 * 60) {
+      throw new Error("Impossible de lire la durée de ce fichier vidéo/audio. Essaie un autre format (mp4, webm).");
+    }
     onProgress?.(0.5);
     // Rééchantillonner à 16 kHz (Whisper attend 16 kHz).
     const offline = new OfflineAudioContext(1, Math.ceil((audio.duration * 16000) / 1), 16000);
@@ -87,6 +104,12 @@ export async function transcribeFile(
     }))
     .filter((w) => w.text.length > 0);
   const text = words.map((w) => w.text).join(" ");
+  // CORRIGÉ : une transcription vide (silence, musique sans parole)
+  // n'est pas un succès : on le dit au lieu d'afficher « Terminé » puis
+  // de découper par tranches régulières sans prévenir.
+  if (words.length === 0) {
+    throw new Error("Aucune parole détectée dans cette vidéo. Vérifie que la vidéo contient bien des voix en français, ou colle ton texte en secours.");
+  }
   onProgress?.("Terminé.", 1);
   return { text, words, model };
 }

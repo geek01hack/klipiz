@@ -1,6 +1,28 @@
+// Header : affiche « Se déconnecter » et le solde quand on est connecté,
+// au lieu de proposer « Se connecter » à un utilisateur déjà connecté
+// (bug : le header ne connaissait pas l'état de connexion).
+"use client";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { signOut } from "next-auth/react";
 
 export default function Header() {
+  const [me, setMe] = useState<any>(undefined);
+
+  useEffect(() => {
+    fetch("/api/auth/me")
+      .then((r) => r.json())
+      .then((d) => setMe(d.user ?? null))
+      .catch(() => setMe(null));
+  }, []);
+
+  async function logout() {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
+    // Efface aussi la session NextAuth (connexion Google).
+    await signOut({ redirect: false }).catch(() => undefined);
+    window.location.href = "/";
+  }
+
   return (
     <header className="sticky top-0 z-20 border-b border-border bg-bg/95 backdrop-blur">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-3">
@@ -28,15 +50,28 @@ export default function Header() {
           </Link>
         </nav>
         <div className="flex items-center gap-2 text-sm">
-          <Link href="/login" className="rounded-full border border-border px-3 py-1.5 font-semibold">
-            Se connecter
-          </Link>
-          <Link
-            href="/inscription"
-            className="rounded-full bg-accent px-3 py-1.5 font-bold text-accentText"
-          >
-            Commencer gratuitement
-          </Link>
+          {me ? (
+            <>
+              <span className="hidden rounded-full bg-accent px-3 py-1.5 text-xs font-extrabold text-accentText md:inline">
+                ⚡ {me.totalCredits} crédits
+              </span>
+              <button onClick={logout} className="rounded-full border border-border px-3 py-1.5 font-semibold">
+                Se déconnecter
+              </button>
+            </>
+          ) : (
+            <>
+              <Link href="/login" className="rounded-full border border-border px-3 py-1.5 font-semibold">
+                Se connecter
+              </Link>
+              <Link
+                href="/inscription"
+                className="rounded-full bg-accent px-3 py-1.5 font-bold text-accentText"
+              >
+                Commencer gratuitement
+              </Link>
+            </>
+          )}
         </div>
       </div>
     </header>

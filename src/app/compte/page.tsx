@@ -32,6 +32,13 @@ export default function ComptePage() {
       body: JSON.stringify({ kind, ref }),
     });
     const data = await res.json().catch(() => ({}));
+    // CORRIGÉ : session expirée = on le dit et on renvoie vers la
+    // connexion, au lieu d'essayer un checkout avec un compte inconnu.
+    if (res.status === 401) {
+      setBusy(false);
+      setMsg("Ta session a expiré : reconnecte-toi, puis réessaie.");
+      return;
+    }
     // Hors démo : créer une session de checkout SasPay et rediriger vers
     // la page de paiement hébergée (Mobile Money / carte). Le crédit
     // n'a lieu qu'après vérification serveur du paiement.
@@ -56,7 +63,10 @@ export default function ComptePage() {
   }
 
   async function logout() {
-    await fetch("/api/auth/logout", { method: "POST" });
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
+    // Efface aussi la session NextAuth (connexion Google).
+    const { signOut } = await import("next-auth/react");
+    await signOut({ redirect: false }).catch(() => undefined);
     window.location.href = "/";
   }
 
@@ -130,7 +140,7 @@ export default function ComptePage() {
       </div>
 
       <div className="mt-8">
-        <Pricing />
+        <Pricing onChoose={(ref) => activate("plan", ref)} />
       </div>
     </div>
   );

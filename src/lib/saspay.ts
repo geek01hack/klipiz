@@ -221,28 +221,40 @@ export async function fulfillPayment(paymentId: string): Promise<boolean> {
   const payment = await prisma.payment.findUnique({ where: { id: paymentId } });
   if (!payment || payment.status === "PAID") return false;
 
-  const claimed = await prisma.payment.updateMany({
-    where: { id: paymentId, status: "PENDING" },
-    data: { status: "PAID", paidAt: new Date() },
-  });
-  if (claimed.count === 0) return false; // déjà traité par un autre appel
-
-  if (payment.kind === "plan") {
-    const plan = PLANS[payment.ref as PlanId];
-    if (!plan || plan.id === "free") throw new Error(`Plan inconnu dans le paiement ${paymentId}.`);
-    await prisma.user.update({
-      where: { id: payment.userId },
-      data: { plan: plan.id, creditsMonthly: plan.credits, creditsResetAt: new Date() },
-    });
-  } else {
-    const pack = PACKS[payment.ref as PackId];
-    if (!pack) throw new Error(`Pack inconnu dans le paiement ${paymentId}.`);
-    await prisma.user.update({
-      where: { id: payment.userId },
-      data: { creditsPurchased: { increment: pack.credits } },
-    });
+  // CORRIGÉ : on valide l'offre AVANT de marquer le paiement PAID.
+  // Avant, un plan/pack inconnu marquait le paiement PAID puis levait
+  // une erreur : le client avait payé sans être crédité, et un nouvel
+  // essai ne recréditait plus rien (déjà PAID).
+  const plan = payment.kind === "plan" ? PLANS[payment.ref as PlanId] : null;
+  const pack = payment.kind === "pack" ? PACKS[payment.ref as PackId] : null;
+  if (payment.kind === "plan" && (!plan || plan.id === "free")) {
+    throw new Error(`Plan inconnu dans le paiement ${paymentId}.`);
   }
-  return true;
+  if (payment.kind === "pack" && !pack) {
+    throw new Error(`Pack inconnu dans le paiement ${paymentId}.`);
+  }
+
+  // Passage PENDING -> PAID et crédit dans la même transaction : si le
+  // crédit échoue, le paiement reste PENDING et pourra être réessayé.
+  return prisma.$transaction(async (tx) => {
+    const claimed = await tx.payment.updateMany({
+      where: { id: paymentId, status: "PENDING" },
+      data: { status: "PAID", paidAt: new Date() },
+    });
+    if (claimed.count === 0) return false; // déjà traité par un autre appel
+    if (plan) {
+      await tx.user.update({
+        where: { id: payment.userId },
+        data: { plan: plan.id, creditsMonthly: plan.credits, creditsResetAt: new Date() },
+      });
+    } else if (pack) {
+      await tx.user.update({
+        where: { id: payment.userId },
+        data: { creditsPurchased: { increment: pack.credits } },
+      });
+    }
+    return true;
+  });
 }
 
 /**
@@ -294,9 +306,9 @@ export async function verifyAndFulfill(sessionId: string): Promise<{
  * Réconcilie tous les paiements en attente (utilisé par le webhook, dont le
  * payload ne contient pas l'id de session — voir l'en-tête de ce fichier).
  */
-export async function reconcilePendingPayments(): Promise<{ checked: number; paid: number }> {
+export async function reconcilePendingPayments(userId?: string): Promise<{ checked: number; paid: number }> {
   const pending = await prisma.payment.findMany({
-    where: { status: "PENDING", saspaySessionId: { not: null } },
+    where: { status: "PENDING", saspaySessionId: { not: null }, ...(userId ? { userId } : {}) },
     orderBy: { createdAt: "asc" },
   });
   let paid = 0;
@@ -323,7 +335,12 @@ export function verifyWebhookSignature(rawBody: string, signature: string | null
   if (!Number.isFinite(ts) || Math.abs(Date.now() / 1000 - ts) > 5 * 60) return false;
   const expected = createHmac("sha256", secret).update(`${timestamp}.${rawBody}`).digest("hex");
   try {
-    return timingSafeEqual(Buffer.from(expected, "utf8"), Buffer.from(signature, "utf8"));
+    // Signature comparée en minuscules (la doc annonce du hex minuscule,
+    // mais certains envois arrivent en majuscules : on ne rejette pas pour ça).
+    return timingSafeEqual(
+      Buffer.from(expected, "utf8"),
+      Buffer.from(signature.trim().toLowerCase(), "utf8"),
+    );
   } catch {
     return false;
   }

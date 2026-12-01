@@ -21,7 +21,7 @@ const DURATIONS = [
 ] as const;
 
 export default function StudioPage() {
-  const [me, setMe] = useState<any>(null);
+  const [me, setMe] = useState<any>(undefined);
   const [projects, setProjects] = useState<Project[]>([]);
   const [tab, setTab] = useState<"upload" | "youtube">("upload");
   const [file, setFile] = useState<File | null>(null);
@@ -61,11 +61,15 @@ export default function StudioPage() {
     setWords([]);
     setTranscriptText("");
     setClips([]);
+    // CORRIGÉ : l'ancienne URL objet est révoquée (fuite mémoire à chaque
+    // nouvel import avant ce correctif).
+    if (fileUrl) URL.revokeObjectURL(fileUrl);
     const url = URL.createObjectURL(f);
     setFileUrl(url);
     const v = document.createElement("video");
     v.preload = "metadata";
     v.onloadedmetadata = () => setDuration(Math.round(v.duration));
+    v.onerror = () => setError("Impossible de lire ce fichier vidéo. Essaie un mp4 ou un webm.");
     v.src = url;
   }
 
@@ -129,6 +133,7 @@ export default function StudioPage() {
       });
       const data = await res.json();
       if (!res.ok) return setError(data.error || "Génération impossible.");
+      if (!data.project?.clips) return setError("Génération impossible : réponse du serveur incomplète.");
       setClips(data.project.clips);
       setStatus(`Clips générés, ${data.cost} crédits débités. Score indicatif, à vérifier sur tes vidéos.`);
       await load();
@@ -150,6 +155,9 @@ export default function StudioPage() {
       });
       const data = await res.json();
       if (!res.ok) return setError(data.error || "Analyse impossible.");
+      if (!data.durationSeconds || data.durationSeconds <= 0) {
+        return setError("Vidéo trouvée, mais sa durée est inconnue : impossible de calculer les clips et le coût. Essaie une autre vidéo.");
+      }
       setYt(data);
       setDuration(Math.round(data.durationSeconds || 0));
       const ws: Word[] = (data.segments || []).map((s: any) => ({
@@ -191,10 +199,27 @@ export default function StudioPage() {
       rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
       const done = new Promise<void>((resolve) => (rec.onstop = () => resolve()));
       video.currentTime = clip.start;
-      await new Promise<void>((resolve) => {
-        video.onseeked = () => resolve();
+      // CORRIGÉ : la recherche (seek) pouvait ne jamais aboutir et bloquer
+      // l'export indéfiniment. Délai de 5 s, puis erreur claire.
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("La vidéo ne se positionne pas sur le début du clip. Réessaie.")), 5000);
+        video.onseeked = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        video.onerror = () => {
+          clearTimeout(timer);
+          reject(new Error("Impossible de lire cette vidéo pour l'export."));
+        };
       });
-      await video.play();
+      // CORRIGÉ : métadonnées vidéo absentes (largeur/hauteur à 0) = dessin
+      // impossible, on refuse au lieu de planter dans drawImage.
+      if (!video.videoWidth || !video.videoHeight) {
+        throw new Error("Métadonnées vidéo indisponibles : impossible d'exporter ce clip.");
+      }
+      await video.play().catch(() => {
+        throw new Error("La lecture de la vidéo a été bloquée par le navigateur. Clique sur la vidéo puis réessaie l'export.");
+      });
       rec.start();
       const draw = () => {
         const vw = video.videoWidth;
@@ -214,7 +239,11 @@ export default function StudioPage() {
         ctx.fillText(text, 270, 845, 480);
       };
       const timer = setInterval(draw, 1000 / 30);
-      await new Promise<void>((resolve) => setTimeout(resolve, Math.min(15000, (clip.end - clip.start) * 1000)));
+      // L'export rejoue le clip en temps réel. Pour ne pas bloquer le
+      // navigateur, il est limité à 15 s : un clip plus long est coupé,
+      // et le message le dit clairement (avant, il était coupé en silence).
+      const exportSeconds = Math.min(15, clip.end - clip.start);
+      await new Promise<void>((resolve) => setTimeout(resolve, exportSeconds * 1000));
       clearInterval(timer);
       video.pause();
       rec.stop();
@@ -224,12 +253,25 @@ export default function StudioPage() {
       a.href = URL.createObjectURL(blob);
       a.download = `klipiz-clip-${i + 1}.webm`;
       a.click();
-      setStatus("Clip exporté en WebM 9:16, avec sous-titres incrustés.");
+      setStatus(
+        clip.end - clip.start > 15
+          ? "Clip exporté en WebM 9:16, avec sous-titres incrustés. Limite d'export : les 15 premières secondes du clip (export en temps réel)."
+          : "Clip exporté en WebM 9:16, avec sous-titres incrustés.",
+      );
     } catch (e: any) {
       setError(`Export impossible : ${e?.message || "erreur inconnue"}.`);
     } finally {
       setExporting(false);
     }
+  }
+
+  if (me === undefined) {
+    return (
+      <div className="py-12">
+        <h1 className="font-display text-2xl font-bold">Studio</h1>
+        <p className="mt-4 text-dim">Chargement de ton compte…</p>
+      </div>
+    );
   }
 
   if (me === null) {

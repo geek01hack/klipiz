@@ -14,7 +14,13 @@ datasource db {
 model User {
   id               String    @id @default(cuid())
   email            String    @unique
-  passwordHash     String
+  // Mot de passe absent pour un compte créé via Google (connexion Google
+  // uniquement : la route /api/auth/login refuse alors le mot de passe).
+  passwordHash     String?
+  // Compte Google lié (connexion Google). Un email ne crée jamais de doublon :
+  // on lie le googleId au compte existant, ou on crée le compte avec 330 crédits.
+  googleId         String?   @unique
+  name             String?
   plan             String    @default("free") // free | base | createur | pro
   // Crédits mensuels de l'abonnement : se réinitialisent chaque mois.
   creditsMonthly   Int       @default(330)

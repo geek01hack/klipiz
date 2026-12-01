@@ -61,7 +61,7 @@ Prérequis : Node.js 18 ou plus, et un Postgres (local en Docker, ou Railway).
 ```bash
 cd klipiz-code
 cp .env.example .env.local
-# Renseigner DATABASE_URL (Postgres) et SESSION_SECRET dans .env.local
+# Renseigner DATABASE_URL (Postgres) dans .env.local
 npm install
 npx prisma migrate dev --name init
 npm run dev
@@ -78,7 +78,8 @@ docker run --name klipiz-db -e POSTGRES_USER=klipiz -e POSTGRES_PASSWORD=klipiz 
 ## Variables d'environnement
 
 Voir `.env.example` pour la liste complète et les commentaires.
-Obligatoires : `DATABASE_URL`, `SESSION_SECRET`.
+Obligatoires : `DATABASE_URL`.
+Optionnelles : `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `NEXTAUTH_SECRET`, `NEXTAUTH_URL` (connexion Google, voir ci-dessous) ;
 Optionnelles : `NEXT_PUBLIC_APP_URL`, `SASPAY_*` (paiement, voir ci-dessous),
 `YTDLP_SERVICE_URL` (serveur à part), `DEMO_MODE` (dev seulement).
 
@@ -107,7 +108,7 @@ cette astuce ne concerne que ce bac à sable.
 
 1. **Code sur GitHub** : `git init`, premier commit, push sur GitHub.
 2. **Frontend sur Vercel** : importer le dépôt, framework Next.js,
-   variables `DATABASE_URL`, `SESSION_SECRET`, `NEXT_PUBLIC_APP_URL`.
+   variables `DATABASE_URL`, `NEXT_PUBLIC_APP_URL`, `NEXTAUTH_URL`, `NEXTAUTH_SECRET`.
    Le plan Hobby est gratuit.
 3. **Base Postgres sur Railway** : créer un service Postgres, copier son
    `DATABASE_URL` dans Vercel. Lancer les migrations :
@@ -160,6 +161,44 @@ Comment ça marche (sécurité) :
 - Tarifs SasPay : à vérifier dans le tableau de bord SasPay (Mes tarifs) —
   aucun tarif n'est affirmé ici, la doc ne les donne pas dans l'API.
 
+## Connexion Google
+
+En plus de l'email / mot de passe, le bouton « Continuer avec Google »
+est sur /login et /inscription (NextAuth v4, Google OAuth). Un compte
+Google qui se connecte pour la première fois reçoit les 330 crédits
+gratuits, comme une inscription normale. Aucun doublon : si l'email
+existe déjà (compte mot de passe), Google est lié au compte existant ;
+si le compte a été créé avec Google, la connexion par mot de passe
+refuse avec un message clair.
+
+Pour l'activer (c'est Chris qui le fait, aucune clé n'est dans le code) :
+
+1. Aller sur Google Cloud Console (https://console.cloud.google.com),
+   créer un projet, puis « API et services > Identifiants > Créer des
+   identifiants > ID client OAuth ».
+2. Type d'application : « Application Web ».
+3. Origine JavaScript autorisée : l'URL publique de l'app
+   (ex. `https://klipiz.vercel.app`).
+4. URI de redirection autorisée (exacte, à copier telle quelle) :
+   `https://klipiz.vercel.app/api/auth/callback/google`
+   (en local : `http://localhost:3000/api/auth/callback/google`).
+5. Copier l'ID client et le secret, et les mettre dans Vercel
+   (ou `.env.local`) : `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+   `NEXTAUTH_SECRET` (chaîne aléatoire, `openssl rand -base64 32`),
+   `NEXTAUTH_URL` (même URL publique que l'app).
+6. Appliquer la migration base avant de déployer :
+   `npx prisma migrate deploy` (migration `20261201_google_auth` :
+   `passwordHash` devient optionnel, ajout de `googleId` unique et
+   de `name`).
+7. Tester : se connecter avec Google, vérifier les 330 crédits dans
+   /compte, se déconnecter, se reconnecter avec le même compte Google
+   (même compte, pas de doublon), puis tester qu'un compte mot de passe
+   existant peut aussi se lier à Google.
+
+Sans ces variables, le bouton Google renvoie une erreur claire et
+l'email / mot de passe continue de marcher. La connexion Google n'a
+pas pu être testée en direct ici (aucun identifiant OAuth créé).
+
 ## Structure
 
 ```
@@ -167,6 +206,8 @@ prisma/schema.prisma      # User, Session, Project, Clip, Payment (Postgres)
 src/lib/pricing.ts        # Grille unique : plans, packs, crédits, euros
 src/lib/db.ts             # PrismaClient
 src/lib/auth.ts           # Hash mot de passe, session, crédits mensuels
+src/lib/nextauth.ts        # Connexion Google (NextAuth) : lien/création de compte, 330 crédits
+src/components/GoogleButton.tsx # Bouton « Continuer avec Google »
 src/lib/clipPlan.ts       # Découpe des clips (paroles ou régulière)
 src/lib/transcription.ts  # Whisper dans le navigateur (Transformers.js)
 src/lib/youtube.ts        # Extraction de l'ID vidéo YouTube
@@ -176,7 +217,7 @@ src/app/login/            # Connexion
 src/app/inscription/      # Inscription (330 crédits gratuits)
 src/app/studio/           # Studio : import, YouTube, transcription, clips, export
 src/app/compte/           # Mon compte : solde, plans, packs (redirection checkout SasPay)
-src/app/api/auth/         # signup, login, logout, me
+src/app/api/auth/         # signup, login, logout, me, [...nextauth] (Google OAuth)
 src/app/api/youtube/      # analyze (serveur)
 src/app/api/projects/     # mes projets, génération (débit des crédits)
 src/app/api/credits/      # solde, activation plan/pack (démo en dev seulement)
@@ -192,3 +233,33 @@ src/app/api/saspay/      # checkout, confirm (vérification serveur), webhook
 - **Email** : pas d'envoi d'email après l'essai gratuit (à ajouter si besoin).
 - **Test réel** : tester avec une vraie vidéo en français, sur téléphone et
   sur ordinateur, et mesurer la qualité des sous-titres avant de vendre.
+
+## Corrections et débogage (1er déc. 2026)
+
+- Crédits d'essai : un compte gratuit ne perd plus ses 330 crédits au
+  changement de mois (seuls les plans payants se réinitialisent).
+- Paiement SasPay : le crédit n'est appliqué qu'après validation de
+  l'offre, dans la même transaction que le passage PENDING → PAID
+  (avant, un plan inconnu marquait le paiement payé sans créditer).
+- Confirmation SasPay : tous les paiements en attente de l'utilisateur
+  sont réconciliés, pas seulement le plus récent (double clic).
+- Génération de clips : débit + création du projet dans une même
+  transaction (avant, un échec de création perdait les crédits) ;
+  durée bornée (1 s à 6 h), mots horodatés nettoyés et plafonnés.
+- Transcription Whisper : un échec de téléchargement du modèle ne
+  bloque plus les tentatives suivantes ; durée de fichier invalide
+  refusée clairement ; transcription vide (silence) signalée.
+- Studio : état « Chargement » au lieu d'afficher « connecte-toi » à
+  tort ; ancienne URL objet révoquée ; export WebM : recherche limitée
+  à 5 s avec erreur claire, métadonnées vérifiées, limite de 15 s
+  annoncée (avant, coupure silencieuse) ; durée YouTube inconnue refusée.
+- Header : affiche le solde et « Se déconnecter » quand on est connecté.
+- Tarifs sur /compte : « Choisir ce plan » lance le paiement au lieu de
+  renvoyer vers l'inscription (qui refusait « compte déjà existant »).
+- Auth : email normalisé et validé ; compte Google-only refusé en
+  mot de passe avec un message clair ; déconnexion possible même si la
+  base est indisponible ; sessions expirées supprimées.
+- `SESSION_SECRET` supprimé : il n'était jamais lu par le code (les
+  sessions sont des tokens aléatoires, hash SHA-256 stocké). La variable
+  à renseigner pour Google est `NEXTAUTH_SECRET`.
+- Connexion Google ajoutée (voir section ci-dessus).

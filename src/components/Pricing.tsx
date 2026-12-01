@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { PLAN_ORDER, PLANS, PACK_ORDER, PACKS, eurLabel } from "../lib/pricing";
 
-export default function Pricing() {
+// CORRIGÉ : sur /compte, le bouton « Choisir ce plan » renvoyait vers
+// /inscription, qui répondait « un compte existe déjà » à un utilisateur
+// déjà connecté. Quand onChoose est fourni, le bouton appelle le
+// paiement (SasPay) au lieu de renvoyer vers l'inscription.
+export default function Pricing({ onChoose }: { onChoose?: (ref: string) => void }) {
   return (
     <div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -32,12 +36,21 @@ export default function Pricing() {
               </p>
               <p className="text-xs text-dim">soit {p.minutes} minutes de vidéo</p>
               <p className="mt-1 flex-1 text-sm text-dim">33 crédits = 1 minute de vidéo source.</p>
-              <Link
-                href="/inscription"
-                className="mt-4 block rounded-full bg-accent px-4 py-2 text-center text-sm font-bold text-accentText"
-              >
-                {p.id === "free" ? "Essayer gratuitement" : "Choisir ce plan"}
-              </Link>
+              {onChoose && p.id !== "free" ? (
+                <button
+                  onClick={() => onChoose(p.id)}
+                  className="mt-4 block w-full rounded-full bg-accent px-4 py-2 text-center text-sm font-bold text-accentText"
+                >
+                  Choisir ce plan
+                </button>
+              ) : (
+                <Link
+                  href="/inscription"
+                  className="mt-4 block rounded-full bg-accent px-4 py-2 text-center text-sm font-bold text-accentText"
+                >
+                  {p.id === "free" ? "Essayer gratuitement" : "Choisir ce plan"}
+                </Link>
+              )}
             </div>
           );
         })}

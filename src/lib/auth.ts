@@ -10,7 +10,9 @@ export async function hashPassword(password: string): Promise<string> {
   return bcrypt.hash(password, 10);
 }
 
-export async function verifyPassword(password: string, hash: string): Promise<boolean> {
+export async function verifyPassword(password: string, hash: string | null): Promise<boolean> {
+  // Compte Google uniquement : pas de mot de passe à vérifier.
+  if (!hash) return false;
   return bcrypt.compare(password, hash);
 }
 
@@ -36,19 +38,46 @@ export async function createSession(userId: string): Promise<string> {
 
 export async function getCurrentUser() {
   const token = cookies().get(SESSION_COOKIE)?.value;
-  if (!token) return null;
-  const session = await prisma.session.findUnique({
-    where: { tokenHash: hashToken(token) },
-    include: { user: true },
-  });
-  if (!session || session.expiresAt < new Date()) return null;
-  return session.user;
+  if (token) {
+    const session = await prisma.session.findUnique({
+      where: { tokenHash: hashToken(token) },
+      include: { user: true },
+    });
+    if (session) {
+      if (session.expiresAt < new Date()) {
+        // Session expirée : on la supprime au lieu de la laisser en base.
+        await prisma.session.delete({ where: { id: session.id } }).catch(() => undefined);
+      } else {
+        return session.user;
+      }
+    }
+  }
+  // Secours connexion Google : si une session NextAuth valide existe mais
+  // que le cookie Klipiz est absent (ex. cookie non posé pendant le
+  // callback OAuth), on retrouve le compte par email et on recrée la
+  // session Klipiz. Import dynamique pour éviter un cycle avec nextauth.ts.
+  try {
+    const { getServerSession } = await import("next-auth");
+    const { authOptions } = await import("./nextauth");
+    const nextSession = await getServerSession(authOptions);
+    const email = nextSession?.user?.email?.toLowerCase();
+    if (email) {
+      const user = await prisma.user.findUnique({ where: { email } });
+      if (user) {
+        await createSession(user.id).catch(() => undefined);
+        return user;
+      }
+    }
+  } catch {
+    // Pas de session NextAuth : on reste déconnecté, sans erreur.
+  }
+  return null;
 }
 
 export async function destroySession() {
   const token = cookies().get(SESSION_COOKIE)?.value;
   if (token) {
-    await prisma.session.deleteMany({ where: { tokenHash: hashToken(token) } });
+    await prisma.session.deleteMany({ where: { tokenHash: hashToken(token) } }).catch(() => undefined);
   }
   cookies().set(SESSION_COOKIE, "", { httpOnly: true, path: "/", expires: new Date(0) });
 }
@@ -61,6 +90,15 @@ export async function refreshMonthlyCredits(userId: string) {
   const reset = new Date(user.creditsResetAt);
   const sameMonth = reset.getFullYear() === now.getFullYear() && reset.getMonth() === now.getMonth();
   if (sameMonth) return user;
+  // CORRIGÉ : un compte gratuit ne reçoit pas de crédits mensuels, mais
+  // ses 330 crédits d'essai ne doivent PAS disparaître au changement de
+  // mois. Seuls les plans payants se réinitialisent.
+  if (user.plan === "free") {
+    return prisma.user.update({
+      where: { id: userId },
+      data: { creditsResetAt: now },
+    });
+  }
   const planCredits =
     user.plan === "pro" ? 2970 : user.plan === "createur" ? 990 : user.plan === "base" ? 330 : 0;
   return prisma.user.update({
@@ -71,4 +109,11 @@ export async function refreshMonthlyCredits(userId: string) {
 
 export function totalCredits(user: { creditsMonthly: number; creditsPurchased: number }): number {
   return user.creditsMonthly + user.creditsPurchased;
+}
+
+/** Email normalisé (minuscules, sans espaces) + format vérifié. */
+export function normalizeEmail(raw: unknown): string | null {
+  const email = String(raw ?? "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return null;
+  return email;
 }
