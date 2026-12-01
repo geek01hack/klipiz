@@ -91,7 +91,7 @@ export default function ComptePage() {
       <div className="mt-4 rounded-[14px] border border-border bg-surface p-5">
         <p className="font-bold">Crédits épuisés ?</p>
         <p className="mt-1 text-sm">
-          Solde : <strong>{me.totalCredits} crédits</strong> ({me.creditsMonthly} mensuels + {me.creditsPurchased} achetés, qui n&apos;expirent jamais). Plan : {me.plan}.
+          Solde : <strong>{me.totalCredits} crédits</strong> ({me.creditsMonthly} {me.plan === "free" ? "d'essai (une seule fois, à l'inscription)" : "mensuels"} + {me.creditsPurchased} achetés, qui n&apos;expirent jamais). Plan : {me.plan}.
         </p>
         <p className="mt-1 text-sm">Deux choix : passer au plan supérieur, ou acheter un pack.</p>
         {msg && <p className="mt-2 rounded-lg bg-surface2 p-3 text-sm">{msg}</p>}

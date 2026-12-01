@@ -16,7 +16,7 @@ const FAQS = [
   },
   {
     q: "Et une vidéo YouTube ?",
-    a: "Colle son URL dans le studio : Klipiz récupère le titre, la durée et les sous-titres déjà présents, gratuitement. Si la vidéo n'a pas de sous-titres, Klipiz le dit clairement et n'invente rien. Le téléchargement direct YouTube n'est pas possible dans un navigateur : télécharge ta propre vidéo depuis YouTube Studio, puis importe-la.",
+    a: "Colle son URL dans le studio : Klipiz récupère le titre, la durée et les sous-titres déjà présents, gratuitement. Si la vidéo n'a pas de sous-titres, Klipiz le dit clairement et n'invente rien. Tu peux aussi télécharger la vidéo depuis le studio (bouton après l'analyse) pour la transcrire et exporter les clips ; sinon, télécharge ta propre vidéo depuis YouTube Studio, puis importe-la. Télécharger une vidéo dépend de ses droits et des conditions YouTube.",
   },
   {
     q: "Mes vidéos sont-elles gardées ?",
@@ -53,6 +53,7 @@ const FEATURES = [
   "Sous-titres animés mot à mot, en français, modifiables.",
   "Transcription gratuite dans le navigateur, sans API payante.",
   "Analyse YouTube gratuite, à partir des sous-titres déjà présents.",
+  "Téléchargement YouTube possible depuis le studio, pour transcrire et exporter (720p max).",
   "Coût affiché avant chaque génération : 33 crédits = 1 minute.",
   "Prix en FCFA, par Mobile Money, avec l'euro en petit en dessous.",
 ];

@@ -26,14 +26,20 @@ export default function Pricing({ onChoose }: { onChoose?: (ref: string) => void
               <h3 className="mt-2 font-display text-lg font-bold">{p.name}</h3>
               <p className="mt-2 font-display text-3xl font-extrabold">
                 {p.priceFcfa === 0 ? "0 FCFA" : `${p.priceFcfa.toLocaleString("fr-FR")} FCFA`}
-                <span className="text-sm font-normal text-dim"> / mois</span>
+                {p.id !== "free" && <span className="text-sm font-normal text-dim"> / mois</span>}
               </p>
               {p.priceFcfa > 0 && (
                 <p className="text-xs text-dim">{eurLabel(p.priceFcfa)} / mois</p>
               )}
-              <p className="mt-2 text-sm font-semibold text-accent">
-                {p.credits} crédits / mois
-              </p>
+              {p.id === "free" ? (
+                <p className="mt-2 text-sm font-semibold text-accent">
+                  {p.credits} crédits — une seule fois, à l&apos;inscription
+                </p>
+              ) : (
+                <p className="mt-2 text-sm font-semibold text-accent">
+                  {p.credits} crédits / mois
+                </p>
+              )}
               <p className="text-xs text-dim">soit {p.minutes} minutes de vidéo</p>
               <p className="mt-1 flex-1 text-sm text-dim">33 crédits = 1 minute de vidéo source.</p>
               {onChoose && p.id !== "free" ? (

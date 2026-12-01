@@ -25,6 +25,13 @@ prêts à publier. Pour créateurs et formateurs.
   l'API gratuite sans clé youtubegpt.ai (`GET /api/transcript?v=ID&format=json&lang=fr`),
   renvoie titre, durée et segments horodatés. Sans sous-titres, message honnête,
   rien inventé.
+- Téléchargement YouTube : route `POST /api/youtube/download` (compte requis)
+  qui relaye vers le worker yt-dlp séparé (`YTDLP_SERVICE_URL`, voir
+  `worker/README.md`) et renvoie la vidéo en mp4 (720p max, 2 h max, 500 Mo
+  max). Dans le studio, après l'analyse, le bouton « Télécharger la vidéo »
+  met la vidéo dans le flux normal (transcription Whisper, clips, export).
+  Sans worker configuré, la route renvoie 501 avec un message clair et le
+  studio garde l'import de fichier depuis YouTube Studio.
 - Crédits, règle unique partout : **33 crédits = 1 minute** de vidéo source,
   toute minute entamée facturée entière.
 - Score de viralité : **indicatif**. Les clips suivent les vrais timecodes des
@@ -35,7 +42,7 @@ prêts à publier. Pour créateurs et formateurs.
 
 | Offre | Prix | Crédits | Minutes |
 | --- | --- | --- | --- |
-| Essai | 0 FCFA | 330 | 10 min, sans carte |
+| Essai | 0 FCFA | 330, une seule fois | 10 min, sans carte |
 | Base | 2 000 FCFA/mois ≈ 3,05 € | 330 | 10 min |
 | Créateur | 5 900 FCFA/mois ≈ 8,99 € | 990 | 30 min |
 | Pro | 16 000 FCFA/mois ≈ 24,39 € | 2 970 | 90 min |
@@ -63,7 +70,7 @@ cd klipiz-code
 cp .env.example .env.local
 # Renseigner DATABASE_URL (Postgres) dans .env.local
 npm install
-npx prisma migrate dev --name init
+npx prisma db push
 npm run dev
 # Ouvrir http://localhost:3000
 ```
@@ -81,13 +88,14 @@ Voir `.env.example` pour la liste complète et les commentaires.
 Obligatoires : `DATABASE_URL`.
 Optionnelles : `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `NEXTAUTH_SECRET`, `NEXTAUTH_URL` (connexion Google, voir ci-dessous) ;
 Optionnelles : `NEXT_PUBLIC_APP_URL`, `SASPAY_*` (paiement, voir ci-dessous),
-`YTDLP_SERVICE_URL` (serveur à part), `DEMO_MODE` (dev seulement).
+`YTDLP_SERVICE_URL`, `YTDLP_WORKER_SECRET` (téléchargement YouTube, voir
+ci-dessous), `DEMO_MODE` (dev seulement).
 
 ## Commandes
 
 ```bash
 npm run dev      # développement, http://localhost:3000
-npm run build    # prisma generate + next build
+npm run build    # prisma generate + prisma db push + next build
 npm start        # production, après build
 npx prisma studio # voir les données (dev)
 ```
@@ -111,14 +119,20 @@ cette astuce ne concerne que ce bac à sable.
    variables `DATABASE_URL`, `NEXT_PUBLIC_APP_URL`, `NEXTAUTH_URL`, `NEXTAUTH_SECRET`.
    Le plan Hobby est gratuit.
 3. **Base Postgres sur Railway** : créer un service Postgres, copier son
-   `DATABASE_URL` dans Vercel. Lancer les migrations :
-   `npx prisma migrate deploy`.
-4. **Serveur vidéo à part (plus tard, pour yt-dlp)** : un petit service
-   Node/Python sur Railway ou Render, avec yt-dlp + FFmpeg, environ 2 à 5 $/mois
-   à confirmer. Son URL va dans `YTDLP_SERVICE_URL`. Il n'est pas branché
-   dans ce code : le téléchargement direct YouTube n'est pas possible dans
-   un navigateur, et le chemin légal gratuit reste de télécharger sa propre
-   vidéo depuis YouTube Studio, puis de l'importer.
+   `DATABASE_URL` dans Vercel. Le build lance `prisma db push`
+   (les tables sont créées depuis le schéma ; il n'y a pas de migration
+   initiale, voir le correctif du 1er déc. 2026, commit 322d41d).
+4. **Worker vidéo yt-dlp (pour télécharger les vidéos YouTube)** : petit
+   service Node séparé dans `worker/` (yt-dlp + FFmpeg, voir
+   `worker/README.md`). Sur Railway : nouveau service depuis le dépôt,
+   dossier racine `klipiz-code/worker`, déploiement par Dockerfile,
+   environ 5 $/mois. Variable `YTDLP_SHARED_SECRET` (chaîne aléatoire).
+   Puis dans Vercel : `YTDLP_SERVICE_URL` = URL publique du worker et
+   `YTDLP_WORKER_SECRET` = le même secret, puis redéployer. Sans ces
+   variables, le téléchargement répond 501 et le studio garde l'import
+   de fichier depuis YouTube Studio. Rappel : télécharger une vidéo
+   YouTube dépend de ses droits et des conditions YouTube ; le chemin
+   propre reste les propres vidéos de l'utilisateur.
 
 Alternative : tout sur Render (web service 7 $/mois + Postgres ~6 $/mois),
 ou Fly.io. Le frontend peut aussi aller sur Cloudflare Pages (gratuit).
@@ -161,6 +175,25 @@ Comment ça marche (sécurité) :
 - Tarifs SasPay : à vérifier dans le tableau de bord SasPay (Mes tarifs) —
   aucun tarif n'est affirmé ici, la doc ne les donne pas dans l'API.
 
+## Base de données — pas de migrations, `prisma db push`
+
+Le schéma (`prisma/schema.prisma`) est la seule source de vérité : le
+build lance `prisma db push`, qui crée / met à jour les tables depuis le
+schéma. Il n'y a **aucun dossier de migration** dans ce dépôt.
+
+Pourquoi : la migration `20261201_google_auth` (connexion Google :
+`passwordHash` optionnel, `googleId` unique, `name`) a échoué en
+production le 1er déc. 2026 (erreur Prisma P3009), car il n'existait
+aucune migration initiale et la table `users` n'existait pas encore.
+Le dossier de migration a donc été supprimé le 1er déc. 2026 (le code
+n'en a plus besoin : `db push` crée les tables depuis le schéma).
+
+À savoir : l'entrée en échec reste enregistrée dans la table
+`_prisma_migrations` de la base Vercel, mais `db push` l'ignore. Ne
+jamais relancer `prisma migrate deploy` sur cette base : il retomberait
+sur l'erreur P3009. Si un jour on veut revenir aux migrations, il
+faudra d'abord résoudre cette entrée (`prisma migrate resolve`).
+
 ## Connexion Google
 
 En plus de l'email / mot de passe, le bouton « Continuer avec Google »
@@ -186,10 +219,10 @@ Pour l'activer (c'est Chris qui le fait, aucune clé n'est dans le code) :
    (ou `.env.local`) : `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
    `NEXTAUTH_SECRET` (chaîne aléatoire, `openssl rand -base64 32`),
    `NEXTAUTH_URL` (même URL publique que l'app).
-6. Appliquer la migration base avant de déployer :
-   `npx prisma migrate deploy` (migration `20261201_google_auth` :
-   `passwordHash` devient optionnel, ajout de `googleId` unique et
-   de `name`).
+6. Pas de migration à appliquer : le schéma est synchronisé avec
+   `prisma db push` (voir « Base de données » ci-dessous). Les tables
+   `users` (avec `googleId` unique et `name`) et `payments` sont créées
+   depuis `prisma/schema.prisma`.
 7. Tester : se connecter avec Google, vérifier les 330 crédits dans
    /compte, se déconnecter, se reconnecter avec le même compte Google
    (même compte, pas de doublon), puis tester qu'un compte mot de passe
@@ -218,7 +251,7 @@ src/app/inscription/      # Inscription (330 crédits gratuits)
 src/app/studio/           # Studio : import, YouTube, transcription, clips, export
 src/app/compte/           # Mon compte : solde, plans, packs (redirection checkout SasPay)
 src/app/api/auth/         # signup, login, logout, me, [...nextauth] (Google OAuth)
-src/app/api/youtube/      # analyze (serveur)
+src/app/api/youtube/      # analyze (serveur), download (relais vers le worker yt-dlp)
 src/app/api/projects/     # mes projets, génération (débit des crédits)
 src/app/api/credits/      # solde, activation plan/pack (démo en dev seulement)
 src/app/api/saspay/      # checkout, confirm (vérification serveur), webhook
@@ -229,7 +262,11 @@ src/app/api/saspay/      # checkout, confirm (vérification serveur), webhook
 - **Paiement SasPay** : code branché sur l'API officielle, mais NON TESTÉ en
   direct (aucune clé SasPay, aucun compte marchand) : il faut les clés test
   de Chris et un paiement sandbox complet avant de passer en live.
-- **yt-dlp** : serveur à part, non branché, voir « Déploiement » ci-dessus.
+- **Worker yt-dlp** : code branché (worker dans `worker/`, route
+  `/api/youtube/download`, bouton dans le studio), mais NON DÉPLOYÉ :
+  il faut créer le service Railway (voir `worker/README.md`), mettre
+  `YTDLP_SERVICE_URL` + `YTDLP_WORKER_SECRET` dans Vercel, puis tester
+  un téléchargement réel.
 - **Email** : pas d'envoi d'email après l'essai gratuit (à ajouter si besoin).
 - **Test réel** : tester avec une vraie vidéo en français, sur téléphone et
   sur ordinateur, et mesurer la qualité des sous-titres avant de vendre.
@@ -251,8 +288,7 @@ src/app/api/saspay/      # checkout, confirm (vérification serveur), webhook
   refusée clairement ; transcription vide (silence) signalée.
 - Studio : état « Chargement » au lieu d'afficher « connecte-toi » à
   tort ; ancienne URL objet révoquée ; export WebM : recherche limitée
-  à 5 s avec erreur claire, métadonnées vérifiées, limite de 15 s
-  annoncée (avant, coupure silencieuse) ; durée YouTube inconnue refusée.
+  à 5 s avec erreur claire, métadonnées vérifiées ; durée YouTube inconnue refusée.
 - Header : affiche le solde et « Se déconnecter » quand on est connecté.
 - Tarifs sur /compte : « Choisir ce plan » lance le paiement au lieu de
   renvoyer vers l'inscription (qui refusait « compte déjà existant »).
@@ -263,3 +299,30 @@ src/app/api/saspay/      # checkout, confirm (vérification serveur), webhook
   sessions sont des tokens aléatoires, hash SHA-256 stocké). La variable
   à renseigner pour Google est `NEXTAUTH_SECRET`.
 - Connexion Google ajoutée (voir section ci-dessus).
+
+## Corrections de l'audit du 1er déc. 2026
+
+- Essai gratuit : n'affiche plus « / mois » nulle part (tarifs, /compte,
+  studio) : 330 crédits, une seule fois, à l'inscription. Les plans
+  payants gardent « / mois ». Les crédits d'essai ne se réinitialisent
+  jamais (`src/lib/auth.ts`).
+- Export : plus de limite de 15 s, le clip entier est exporté en WebM
+  9:16 (540×960, MediaRecorder du navigateur — pas de MP4 1080p, le
+  navigateur ne le garantit pas). Sous-titres mot à mot dans l'export
+  quand les horodatages existent (mot en cours en jaune), sinon la ligne
+  entière. Filigrane « Klipiz » discret sur l'export des comptes
+  gratuits seulement, jamais pour les plans payants.
+- Mode démo : `DEMO_MODE=true` ne crédite plus jamais en production
+  (refus si `NODE_ENV=production`, en plus du test sur `DEMO_MODE`).
+  `.env.example` le laisse à `false`. Vérifier quand même dans Vercel
+  que `DEMO_MODE` est vide en Production.
+- Migration Prisma en échec supprimée (voir « Base de données »
+  ci-dessus) : plus de dossier `prisma/migrations/`, le build utilise
+  `prisma db push`.
+- Travail yt-dlp commité : worker séparé (`worker/`), route
+  `/api/youtube/download`, bouton dans le studio. La FAQ dit maintenant
+  que le téléchargement est possible quand le worker est configuré.
+- `tsconfig.tsbuildinfo` retiré du suivi git et ajouté au `.gitignore`.
+- Documents alignés sur la réalité : PRD et cahier de charge disent
+  désormais WebM (pas MP4 1080p), filigrane sur l'essai gratuit, et
+  traduction / doublage / publication directe en V2 (pas en V1).

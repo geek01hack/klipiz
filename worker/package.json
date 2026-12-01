@@ -1,0 +1,1 @@
+{"description":"Worker Klipiz : téléchargement YouTube avec yt-dlp + FFmpeg (720p max, 2 h max, 500 Mo max).","engines":{"node":">=20"},"main":"server.js","name":"klipiz-ytdlp-worker","private":true,"scripts":{"start":"node server.js"},"version":"0.1.0"}

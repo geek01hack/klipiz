@@ -22,7 +22,8 @@ export async function GET() {
 // SANS paiement réel branché, cela ne fait rien d'autre que renvoyer
 // le statut SasPay. En développement seulement, avec DEMO_MODE=true,
 // l'activation est simulée et clairement marquée « démo » dans la réponse.
-// En production, DEMO_MODE doit rester vide : la route renvoie alors
+// En production, DEMO_MODE doit rester vide ET le code refuse le mode
+// démo (NODE_ENV=production) : la route renvoie alors
 // { needsPayment: true } et le client redirige vers le checkout SasPay.
 export async function POST(req: Request) {
   const user = await getCurrentUser();
@@ -30,7 +31,10 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     const kind = body.kind === "pack" ? "pack" : "plan";
-    if (process.env.DEMO_MODE !== "true") {
+    // Sécurité : le mode démo ne crédite JAMAIS en production, même si
+    // DEMO_MODE=true y était mis par erreur. En développement seulement,
+    // DEMO_MODE=true permet de tester l'activation sans paiement.
+    if (process.env.NODE_ENV === "production" || process.env.DEMO_MODE !== "true") {
       return NextResponse.json({
         needsPayment: true,
         message:

@@ -1,0 +1,244 @@
+// Klipiz — worker de téléchargement YouTube (yt-dlp + FFmpeg).
+// Petit serveur Node sans dépendance externe : il doit tourner SÉPARÉMENT
+// de l'app Next.js (Vercel ne peut pas faire tourner yt-dlp + FFmpeg de
+// façon fiable : pas de binaire, limite de temps, pas de stockage).
+// Déploiement : Railway ou Render, voir README.md dans ce dossier.
+//
+// Sécurité :
+// - L'ID vidéo est validé (11 caractères, [A-Za-z0-9_-]) avant tout usage.
+// - yt-dlp est lancé avec execFile (tableau d'arguments, JAMAIS de shell),
+//   donc aucune entrée ne peut injecter une commande.
+// - Pas de playlists, durée max 2 h, taille max 500 Mo.
+// - Secret partagé optionnel (YTDLP_SHARED_SECRET) : si défini, l'appelant
+//   doit envoyer l'en-tête X-Klipiz-Worker-Key.
+// - Les journaux ne contiennent ni mot de passe ni clé (seulement
+//   l'ID vidéo, la taille et la durée).
+"use strict";
+
+const http = require("http");
+const { execFile, spawn } = require("child_process");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const crypto = require("crypto");
+
+const PORT = Number(process.env.PORT || 3001);
+const MAX_DURATION_SECONDS = 2 * 60 * 60; // 2 h
+const MAX_BYTES = 500 * 1024 * 1024; // 500 Mo
+const DOWNLOAD_TIMEOUT_MS = 5 * 60 * 1000; // 5 min max par téléchargement
+const MAX_CONCURRENT = 2; // pour ne pas saturer un petit serveur à 5 $/mois
+const SHARED_SECRET = process.env.YTDLP_SHARED_SECRET || "";
+const YTDLP_BIN = process.env.YTDLP_BIN || "yt-dlp";
+
+const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+
+let activeDownloads = 0;
+let ytDlpVersion = null;
+let ffmpegAvailable = false;
+
+function log(...args) {
+  console.log(new Date().toISOString(), ...args);
+}
+
+function sendJson(res, status, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(status, {
+    "Content-Type": "application/json",
+    "Content-Length": Buffer.byteLength(body),
+  });
+  res.end(body);
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (c) => {
+      size += c.length;
+      if (size > 4096) {
+        reject(new Error("Corps trop gros."));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on("end", () => {
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"));
+      } catch {
+        reject(new Error("JSON invalide."));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function checkSecret(req) {
+  if (!SHARED_SECRET) return true;
+  const key = req.headers["x-klipiz-worker-key"];
+  return typeof key === "string" && key.length > 0 && key === SHARED_SECRET;
+}
+
+/** Télécharge la vidéo en mp4 (720p max) dans un fichier temporaire. */
+function downloadVideo(videoId) {
+  return new Promise((resolve, reject) => {
+    const tmpFile = path.join(
+      os.tmpdir(),
+      `klipiz-${videoId}-${crypto.randomBytes(8).toString("hex")}.mp4`,
+    );
+    const url = `https://www.youtube.com/watch?v=${videoId}`;
+    const args = [
+      "--no-playlist",
+      "--no-warnings",
+      "--no-progress",
+      "--match-filter",
+      `duration < ${MAX_DURATION_SECONDS}`,
+      "--max-filesize",
+      "500M",
+      "-f",
+      "bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720][ext=mp4]/b[height<=720]",
+      "--merge-output-format",
+      "mp4",
+      "-o",
+      tmpFile,
+      url,
+    ];
+    // execFile sans shell : les arguments sont passés tels quels, aucune
+    // injection de commande possible même avec une entrée hostile.
+    // Les motifs d'erreur sont testés sur stderr UNIQUEMENT : err.message
+    // contient la ligne de commande (donc « --max-filesize »), ce qui
+    // fausserait la détection.
+    let stderrText = "";
+    const child = execFile(YTDLP_BIN, args, { timeout: DOWNLOAD_TIMEOUT_MS }, (err) => {
+      if (err) {
+        fs.unlink(tmpFile, () => undefined);
+        if (err.killed) {
+          return reject(new Error("Téléchargement trop long (plus de 5 minutes) : vidéo trop lourde ou connexion trop lente."));
+        }
+        if (/Sign in to confirm|not a bot|cookies-from-browser/i.test(stderrText)) {
+          return reject(new Error("YouTube demande une vérification anti-robot sur ce serveur : cette vidéo ne peut pas être téléchargée sans cookies. Essaie ta propre vidéo importée depuis YouTube Studio."));
+        }
+        if (/File is larger|exceeds the limit/i.test(stderrText)) {
+          return reject(new Error("Vidéo trop lourde (limite : 500 Mo)."));
+        }
+        if (/match-filter|longer than/i.test(stderrText)) {
+          return reject(new Error("Vidéo trop longue (limite : 2 heures)."));
+        }
+        if (/Private video|Video unavailable|This video is unavailable/i.test(stderrText)) {
+          return reject(new Error("Vidéo introuvable, privée ou non disponible."));
+        }
+        return reject(new Error("Vidéo introuvable, privée ou non téléchargeable. Vérifie l'URL et les droits de la vidéo."));
+      }
+      fs.stat(tmpFile, (statErr, stat) => {
+        if (statErr || !stat) {
+          fs.unlink(tmpFile, () => undefined);
+          return reject(new Error("Téléchargement terminé mais fichier introuvable côté serveur."));
+        }
+        if (stat.size > MAX_BYTES) {
+          fs.unlink(tmpFile, () => undefined);
+          return reject(new Error("Vidéo trop lourde (limite : 500 Mo)."));
+        }
+        if (stat.size === 0) {
+          fs.unlink(tmpFile, () => undefined);
+          return reject(new Error("Téléchargement vide : la vidéo n'a pas pu être récupérée."));
+        }
+        resolve({ tmpFile, size: stat.size });
+      });
+    });
+    // Le message d'erreur de yt-dlp arrive sur stderr : on le garde pour
+    // le journal (sans mot de passe) et pour classer l'erreur ci-dessus.
+    if (child.stderr) {
+      child.stderr.on("data", (d) => {
+        stderrText += d.toString();
+      });
+      child.on("close", () => {
+        if (stderrText.trim()) log("[yt-dlp]", videoId, stderrText.trim().slice(0, 500));
+      });
+    }
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    if (req.method === "GET" && req.url === "/health") {
+      return sendJson(res, 200, {
+        ok: true,
+        service: "klipiz-ytdlp-worker",
+        ytDlp: ytDlpVersion,
+        ffmpeg: ffmpegAvailable,
+        activeDownloads,
+      });
+    }
+
+    if (req.method === "POST" && req.url === "/download") {
+      if (!checkSecret(req)) {
+        return sendJson(res, 401, { error: "Clé du worker invalide." });
+      }
+      if (activeDownloads >= MAX_CONCURRENT) {
+        return sendJson(res, 429, { error: "Trop de téléchargements en cours, réessaie dans un moment." });
+      }
+      let body;
+      try {
+        body = await readJsonBody(req);
+      } catch (e) {
+        return sendJson(res, 400, { error: e.message || "Requête invalide." });
+      }
+      const videoId = String(body.videoId || "").trim();
+      if (!VIDEO_ID_RE.test(videoId)) {
+        return sendJson(res, 400, { error: "ID vidéo YouTube invalide (11 caractères attendus)." });
+      }
+      if (!ytDlpVersion) {
+        return sendJson(res, 503, { error: "yt-dlp n'est pas installé sur ce worker." });
+      }
+      activeDownloads += 1;
+      log("[download] début", videoId);
+      let result;
+      try {
+        result = await downloadVideo(videoId);
+      } catch (e) {
+        activeDownloads -= 1;
+        log("[download] échec", videoId, e.message);
+        return sendJson(res, 422, { error: e.message || "Téléchargement impossible." });
+      }
+      activeDownloads -= 1;
+      log("[download] ok", videoId, `${(result.size / 1024 / 1024).toFixed(1)} Mo`);
+      res.writeHead(200, {
+        "Content-Type": "video/mp4",
+        "Content-Length": result.size,
+        "Content-Disposition": `attachment; filename="klipiz-${videoId}.mp4"`,
+      });
+      const stream = fs.createReadStream(result.tmpFile);
+      stream.on("error", () => {
+        fs.unlink(result.tmpFile, () => undefined);
+        res.end();
+      });
+      stream.on("end", () => fs.unlink(result.tmpFile, () => undefined));
+      stream.pipe(res);
+      return;
+    }
+
+    return sendJson(res, 404, { error: "Route inconnue. Utilise GET /health ou POST /download." });
+  } catch (e) {
+    console.error(e);
+    if (!res.headersSent) sendJson(res, 500, { error: "Erreur interne du worker." });
+  }
+});
+
+// Vérification des binaires au démarrage (journal seulement).
+execFile(YTDLP_BIN, ["--version"], (err, stdout) => {
+  ytDlpVersion = err ? null : String(stdout || "").trim();
+  log("yt-dlp:", ytDlpVersion || "INTROUVABLE");
+});
+spawn("ffmpeg", ["-version"])
+  .on("error", () => {
+    ffmpegAvailable = false;
+    log("ffmpeg: INTROUVABLE (la fusion vidéo+audio échouera)");
+  })
+  .on("close", (code) => {
+    ffmpegAvailable = code === 0;
+    log("ffmpeg:", ffmpegAvailable ? "ok" : "INTROUVABLE");
+  });
+
+server.listen(PORT, () => {
+  log(`Klipiz yt-dlp worker en écoute sur le port ${PORT} (max ${MAX_CONCURRENT} téléchargements en parallèle, 720p, 2 h, 500 Mo)`);
+});
