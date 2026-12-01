@@ -23,7 +23,7 @@
   "name": "klipiz",
   "private": true,
   "scripts": {
-    "build": "prisma generate && prisma migrate deploy && next build",
+    "build": "prisma generate && prisma db push && next build",
     "dev": "next dev",
     "lint": "next lint",
     "postinstall": "prisma generate",
