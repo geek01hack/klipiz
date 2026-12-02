@@ -313,8 +313,371 @@ export default function StudioPage() {
     setClips((cs) => cs.map((c, j) => (j === i ? { ...c, caption: text } : c)));
   }
 
-  // Export WebM 9:16 : on rejoue le clip dans le navigateur, on dessine
-  // la vidéo recadrée + le sous-titre sur un canvas, on enregistre.
+  // Export du clip : MP4 1080p quand le navigateur le permet, WebM sinon.
+  // - Safari (iPhone / Mac) : MediaRecorder sait enregistrer en MP4
+  //   (video/mp4, H.264 + AAC) — c'est le chemin principal sur téléphone.
+  // - Chrome / Edge / Firefox récents : WebCodecs (VideoEncoder +
+  //   AudioEncoder) + mp4-muxer, qui fabrique un vrai MP4 dans le
+  //   navigateur, sans envoyer le fichier sur un serveur.
+  // - Autres navigateurs : repli WebM 9:16 1080p (comme avant), avec un
+  //   message honnête qui le dit. L'export ne plante jamais pour le
+  //   format : tout échec du chemin MP4 retombe sur le WebM.
+  // Dans tous les cas : 1080×1920, son de la vidéo source quand elle en
+  // a une, sous-titres mot à mot, filigrane gratuit seulement.
+  function mp4RecorderSupported(): boolean {
+    if (typeof MediaRecorder === "undefined" || !MediaRecorder.isTypeSupported) return false;
+    return (
+      MediaRecorder.isTypeSupported("video/mp4;codecs=avc1.42E01E,mp4a.40.2") ||
+      MediaRecorder.isTypeSupported("video/mp4")
+    );
+  }
+
+  function webCodecsMp4Supported(): boolean {
+    const w = window as any;
+    return (
+      typeof VideoEncoder !== "undefined" &&
+      typeof AudioEncoder !== "undefined" &&
+      typeof w.MediaStreamTrackProcessor !== "undefined"
+    );
+  }
+
+  // Dessin d'une image du clip sur le canvas 1080×1920 : vidéo recadrée
+  // 9:16 + sous-titre (mot à mot quand les mots horodatés existent).
+  // Partagé par les deux chemins d'export (MediaRecorder et WebCodecs).
+  function makeDraw(
+    canvas: HTMLCanvasElement,
+    ctx: CanvasRenderingContext2D,
+    video: HTMLVideoElement,
+    clip: Clip,
+    clipWords: Word[],
+    isFree: boolean,
+  ) {
+    return () => {
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      const scale = Math.max(canvas.width / vw, canvas.height / vh);
+      const dw = vw * scale;
+      const dh = vh * scale;
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(video, (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh);
+      // Filigrane discret, comptes gratuits seulement.
+      if (isFree) {
+        ctx.fillStyle = "rgba(255,255,255,0.55)";
+        ctx.font = "bold 44px system-ui, sans-serif";
+        ctx.textAlign = "right";
+        ctx.fillText("Klipiz", 1040, 80);
+      }
+      ctx.fillStyle = "rgba(0,0,0,0.55)";
+      ctx.fillRect(40, 1560, 1000, 220);
+      ctx.textAlign = "center";
+      if (clipWords.length > 0) {
+        // Mot à mot : le mot en cours est en jaune, les autres en blanc.
+        const t = video.currentTime;
+        let active = clipWords.findIndex((w) => t >= w.start && t < w.end);
+        if (active < 0) {
+          active = clipWords.findIndex((w) => w.end > t);
+          if (active < 0) active = clipWords.length - 1;
+        }
+        let from = Math.max(0, active - 1);
+        let to = Math.min(clipWords.length, active + 4);
+        ctx.font = "bold 60px system-ui, sans-serif";
+        const measure = (a: number, b: number) =>
+          clipWords.slice(a, b).reduce((sum, w) => sum + ctx.measureText(w.text).width + 24, -24);
+        while (to - from > 1 && measure(from, to) > 920) to -= 1;
+        while (to - from > 1 && measure(from, to) > 920) from += 1;
+        let x = 540 - measure(from, to) / 2;
+        ctx.textAlign = "left";
+        for (let k = from; k < to; k++) {
+          const w = clipWords[k];
+          ctx.fillStyle = k === active ? "#ffc800" : "#fff";
+          ctx.fillText(w.text, x, 1690);
+          x += ctx.measureText(w.text).width + 24;
+        }
+      } else {
+        ctx.fillStyle = "#fff";
+        ctx.font = "bold 60px system-ui, sans-serif";
+        const text = (clip.caption || clip.title).slice(0, 90);
+        ctx.fillText(text, 540, 1690, 960);
+      }
+    };
+  }
+
+  // Prépare la lecture du clip : positionne la vidéo au début, vérifie
+  // les métadonnées, lance la lecture. Utilisé par les deux chemins.
+  async function startClipPlayback(video: HTMLVideoElement, clip: Clip) {
+    video.currentTime = clip.start;
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("La vidéo ne se positionne pas sur le début du clip. Réessaie.")), 5000);
+      video.onseeked = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      video.onerror = () => {
+        clearTimeout(timer);
+        reject(new Error("Impossible de lire cette vidéo pour l'export."));
+      };
+    });
+    if (!video.videoWidth || !video.videoHeight) {
+      throw new Error("Métadonnées vidéo indisponibles : impossible d'exporter ce clip.");
+    }
+    await video.play().catch(() => {
+      throw new Error("La lecture de la vidéo a été bloquée par le navigateur. Clique sur la vidéo puis réessaie l'export.");
+    });
+  }
+
+  // Piste audio de la vidéo source (captureStream), ou null si le
+  // navigateur ne sait pas la capturer. La vidéo ne doit pas être
+  // muette, sinon la piste capturée est vide.
+  function captureAudioTrack(video: HTMLVideoElement): MediaStreamTrack | null {
+    const mediaEl = video as HTMLVideoElement & {
+      captureStream?: () => MediaStream;
+      mozCaptureStream?: () => MediaStream;
+    };
+    const capture = mediaEl.captureStream || mediaEl.mozCaptureStream;
+    if (!capture) return null;
+    try {
+      video.muted = false;
+      video.volume = 1;
+      const stream = capture.call(video);
+      return stream.getAudioTracks()[0] || null;
+    } catch {
+      return null;
+    }
+  }
+
+  // Chemin MediaRecorder (WebM, ou MP4 sur Safari) : on rejoue le clip,
+  // on dessine sur le canvas, on enregistre image + son.
+  async function recordWithMediaRecorder(
+    clip: Clip,
+    video: HTMLVideoElement,
+    format: "mp4" | "webm",
+  ): Promise<{ blob: Blob; hasAudio: boolean }> {
+    const isFree = me?.plan === "free";
+    const canvas = document.createElement("canvas");
+    canvas.width = 1080;
+    canvas.height = 1920;
+    const ctx = canvas.getContext("2d")!;
+    const clipWords = words.filter((w) => w.end > clip.start && w.start < clip.end);
+    const draw = makeDraw(canvas, ctx, video, clip, clipWords, isFree);
+    const canvasStream = canvas.captureStream(30);
+    const combinedStream = new MediaStream(canvasStream.getVideoTracks());
+    let hasAudio = false;
+    const audioTrack = captureAudioTrack(video);
+    if (audioTrack) {
+      combinedStream.addTrack(audioTrack);
+      hasAudio = true;
+    }
+    const mimeType =
+      format === "mp4"
+        ? MediaRecorder.isTypeSupported("video/mp4;codecs=avc1.42E01E,mp4a.40.2")
+          ? "video/mp4;codecs=avc1.42E01E,mp4a.40.2"
+          : "video/mp4"
+        : MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")
+          ? "video/webm;codecs=vp8,opus"
+          : "video/webm";
+    const rec = new MediaRecorder(combinedStream, { mimeType });
+    const chunks: Blob[] = [];
+    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    const done = new Promise<void>((resolve) => (rec.onstop = () => resolve()));
+    await startClipPlayback(video, clip);
+    rec.start();
+    const timer = setInterval(draw, 1000 / 30);
+    const exportSeconds = clip.end - clip.start;
+    await new Promise<void>((resolve) => setTimeout(resolve, exportSeconds * 1000));
+    clearInterval(timer);
+    video.pause();
+    rec.stop();
+    await done;
+    return { blob: new Blob(chunks, { type: format === "mp4" ? "video/mp4" : "video/webm" }), hasAudio };
+  }
+
+  // Chemin WebCodecs + mp4-muxer (Chrome / Edge / Firefox récents) :
+  // chaque image du canvas est encodée en H.264, l'audio en AAC, puis
+  // le tout est assemblé en MP4 dans le navigateur. Le fichier ne part
+  // sur aucun serveur. En cas d'échec, l'appelant retombe sur le WebM.
+  async function recordMp4WebCodecs(
+    clip: Clip,
+    video: HTMLVideoElement,
+  ): Promise<{ blob: Blob; hasAudio: boolean }> {
+    const { Muxer, ArrayBufferTarget } = await import("mp4-muxer");
+    const isFree = me?.plan === "free";
+    const canvas = document.createElement("canvas");
+    canvas.width = 1080;
+    canvas.height = 1920;
+    const ctx = canvas.getContext("2d")!;
+    const clipWords = words.filter((w) => w.end > clip.start && w.start < clip.end);
+    const draw = makeDraw(canvas, ctx, video, clip, clipWords, isFree);
+
+    // Codec vidéo H.264 supporté par ce navigateur (profil le plus large d'abord).
+    let videoCodec = "";
+    for (const c of ["avc1.640028", "avc1.4d0028", "avc1.42E01E"]) {
+      try {
+        const sup = await VideoEncoder.isConfigSupported({
+          codec: c,
+          width: 1080,
+          height: 1920,
+          bitrate: 8_000_000,
+          framerate: 30,
+        });
+        if (sup.supported) {
+          videoCodec = c;
+          break;
+        }
+      } catch {
+        // Codec non supporté : on essaie le suivant.
+      }
+    }
+    if (!videoCodec) throw new Error("Aucun codec vidéo H.264 supporté par ce navigateur.");
+
+    // Audio : piste capturée + réglages réels (fréquence, canaux).
+    const audioTrack = captureAudioTrack(video);
+    let sampleRate = 48000;
+    let channelCount = 2;
+    let hasAudio = false;
+    if (audioTrack) {
+      const settings = audioTrack.getSettings() as { sampleRate?: number; channelCount?: number };
+      if (settings?.sampleRate) sampleRate = settings.sampleRate;
+      if (settings?.channelCount) channelCount = settings.channelCount;
+      try {
+        const sup = await AudioEncoder.isConfigSupported({
+          codec: "mp4a.40.2",
+          sampleRate,
+          numberOfChannels: channelCount,
+          bitrate: 128000,
+        });
+        hasAudio = sup.supported;
+      } catch {
+        hasAudio = false;
+      }
+    }
+
+    const muxer = new Muxer({
+      target: new ArrayBufferTarget(),
+      video: { codec: "avc", width: 1080, height: 1920 },
+      ...(hasAudio ? { audio: { codec: "aac", sampleRate, numberOfChannels: channelCount } } : {}),
+      fastStart: "in-memory",
+    });
+
+    let encodeError: Error | null = null;
+    const videoEncoder = new VideoEncoder({
+      output: (chunk, meta) => {
+        try {
+          muxer.addVideoChunk(chunk, meta);
+        } catch (e: any) {
+          encodeError = e;
+        }
+      },
+      error: (e) => {
+        encodeError = e as Error;
+      },
+    });
+    videoEncoder.configure({ codec: videoCodec, width: 1080, height: 1920, bitrate: 8_000_000, framerate: 30 });
+
+    let audioEncoder: AudioEncoder | null = null;
+    if (hasAudio) {
+      audioEncoder = new AudioEncoder({
+        output: (chunk, meta) => {
+          try {
+            muxer.addAudioChunk(chunk, meta);
+          } catch (e: any) {
+            encodeError = e;
+          }
+        },
+        error: (e) => {
+          encodeError = e as Error;
+        },
+      });
+      audioEncoder.configure({ codec: "mp4a.40.2", sampleRate, numberOfChannels: channelCount, bitrate: 128000 });
+    }
+
+    await startClipPlayback(video, clip);
+    const exportSeconds = clip.end - clip.start;
+    let stopped = false;
+    let frameCount = 0;
+    let lastVideoTs = -1;
+
+    // Lecture audio : chaque échantillon capturé est encodé en AAC.
+    // On arrête la lecture quand le clip se termine.
+    let audioReader: { cancel: () => void } | null = null;
+    const audioPromise = (async () => {
+      if (!audioTrack || !audioEncoder) return;
+      try {
+        const Processor = (window as any).MediaStreamTrackProcessor;
+        const processor = new Processor({ track: audioTrack });
+        const reader = processor.readable.getReader();
+        audioReader = reader;
+        for (;;) {
+          if (stopped) break;
+          const { done, value } = await reader.read();
+          if (done || !value) break;
+          const audioData = value as AudioData;
+          try {
+            if (!stopped) audioEncoder.encode(audioData);
+          } finally {
+            audioData.close();
+          }
+        }
+      } catch {
+        // Lecture audio interrompue : on continue avec la vidéo seule.
+      } finally {
+        try {
+          audioReader?.cancel();
+        } catch {
+          // Déjà annulé.
+        }
+      }
+    })();
+
+    const timer = setInterval(() => {
+      draw();
+      if (encodeError) return;
+      // Encodage de l'image du canvas (une image sur deux si le
+      // téléphone est trop lent : on ne bloque jamais l'affichage).
+      void (async () => {
+        try {
+          const ts = Math.round((video.currentTime - clip.start) * 1e6);
+          if (ts <= lastVideoTs) return;
+          lastVideoTs = ts;
+          const bitmap = await createImageBitmap(canvas);
+          try {
+            // VideoEncoder veut un VideoFrame (pas un ImageBitmap) : on
+            // l'enveloppe avec le bon horodatage (microsecondes).
+            const frame = new VideoFrame(bitmap, { timestamp: ts });
+            try {
+              videoEncoder.encode(frame, { keyFrame: frameCount === 0 || frameCount % 60 === 0 });
+              frameCount += 1;
+            } finally {
+              frame.close();
+            }
+          } finally {
+            bitmap.close();
+          }
+        } catch {
+          // Image ratée : on continue, la suivante compensera.
+        }
+      })();
+    }, 1000 / 30);
+
+    await new Promise<void>((resolve) => setTimeout(resolve, exportSeconds * 1000));
+    stopped = true;
+    clearInterval(timer);
+    video.pause();
+    try {
+      audioReader?.cancel();
+    } catch {
+      // Déjà annulé.
+    }
+    await audioPromise.catch(() => undefined);
+    await videoEncoder.flush().catch(() => undefined);
+    if (audioEncoder) await audioEncoder.flush().catch(() => undefined);
+    videoEncoder.close();
+    audioEncoder?.close();
+    if (encodeError) throw encodeError;
+    muxer.finalize();
+    return { blob: new Blob([muxer.target.buffer], { type: "video/mp4" }), hasAudio };
+  }
+
   async function exportClip(i: number) {
     const clip = clips[i];
     const video = videoRef.current;
@@ -324,147 +687,39 @@ export default function StudioPage() {
     setExporting(true);
     setError("");
     try {
-      // Export 1080p (2 déc. 2026) : canvas 1080×1920, vertical 9:16
-      // pleine HD. Toutes les coordonnées de dessin sont doublées par
-      // rapport à l'ancien 540×960.
-      const canvas = document.createElement("canvas");
-      canvas.width = 1080;
-      canvas.height = 1920;
-      const ctx = canvas.getContext("2d")!;
-      const canvasStream = canvas.captureStream(30);
-      // CORRIGÉ (2 déc. 2026) : l'export était MUET. MediaRecorder
-      // n'enregistrait que le flux du canvas (image seule) : la piste
-      // audio de la vidéo source n'était jamais ajoutée. On récupère la
-      // piste audio de l'élément vidéo (captureStream) et on l'ajoute au
-      // flux enregistré. Sans piste audio (vidéo source muette), on
-      // exporte vidéo seule et on le dit clairement dans le message.
-      const combinedStream = new MediaStream(canvasStream.getVideoTracks());
-      let hasAudio = false;
-      const mediaEl = video as HTMLVideoElement & {
-        captureStream?: () => MediaStream;
-        mozCaptureStream?: () => MediaStream;
-      };
-      const capture = mediaEl.captureStream || mediaEl.mozCaptureStream;
-      if (capture) {
-        try {
-          const videoStream = capture.call(video);
-          videoStream.getAudioTracks().forEach((t) => {
-            combinedStream.addTrack(t);
-            hasAudio = true;
-          });
-        } catch {
-          // captureStream indisponible sur ce navigateur : export vidéo seule.
-        }
-      }
-      // La vidéo ne doit pas être muette, sinon la piste capturée est vide.
-      video.muted = false;
-      video.volume = 1;
-      const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")
-        ? "video/webm;codecs=vp8,opus"
-        : "video/webm";
-      const rec = new MediaRecorder(combinedStream, { mimeType });
-      const chunks: Blob[] = [];
-      rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-      const done = new Promise<void>((resolve) => (rec.onstop = () => resolve()));
-      video.currentTime = clip.start;
-      // CORRIGÉ : la recherche (seek) pouvait ne jamais aboutir et bloquer
-      // l'export indéfiniment. Délai de 5 s, puis erreur claire.
-      await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("La vidéo ne se positionne pas sur le début du clip. Réessaie.")), 5000);
-        video.onseeked = () => {
-          clearTimeout(timer);
-          resolve();
-        };
-        video.onerror = () => {
-          clearTimeout(timer);
-          reject(new Error("Impossible de lire cette vidéo pour l'export."));
-        };
-      });
-      // CORRIGÉ : métadonnées vidéo absentes (largeur/hauteur à 0) = dessin
-      // impossible, on refuse au lieu de planter dans drawImage.
-      if (!video.videoWidth || !video.videoHeight) {
-        throw new Error("Métadonnées vidéo indisponibles : impossible d'exporter ce clip.");
-      }
-      await video.play().catch(() => {
-        throw new Error("La lecture de la vidéo a été bloquée par le navigateur. Clique sur la vidéo puis réessaie l'export.");
-      });
-      // Mots horodatés du clip (transcription Whisper ou sous-titres
-      // YouTube) : ils servent au sous-titre mot à mot dans l'export.
-      // Sans mots, on retombe sur la ligne de sous-titre entière.
-      const clipWords = words.filter((w) => w.end > clip.start && w.start < clip.end);
       const isFree = me?.plan === "free";
-      rec.start();
-      const draw = () => {
-        const vw = video.videoWidth;
-        const vh = video.videoHeight;
-        const scale = Math.max(canvas.width / vw, canvas.height / vh);
-        const dw = vw * scale;
-        const dh = vh * scale;
-        ctx.fillStyle = "#000";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(video, (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh);
-        // Filigrane discret, comptes gratuits seulement : les plans
-        // payants exportent sans filigrane.
-        if (isFree) {
-          ctx.fillStyle = "rgba(255,255,255,0.55)";
-          ctx.font = "bold 44px system-ui, sans-serif";
-          ctx.textAlign = "right";
-          ctx.fillText("Klipiz", 1040, 80);
-        }
-        ctx.fillStyle = "rgba(0,0,0,0.55)";
-        ctx.fillRect(40, 1560, 1000, 220);
-        ctx.textAlign = "center";
-        if (clipWords.length > 0) {
-          // Mot à mot : le mot en cours est en jaune, les autres en blanc.
-          const t = video.currentTime;
-          let active = clipWords.findIndex((w) => t >= w.start && t < w.end);
-          if (active < 0) {
-            active = clipWords.findIndex((w) => w.end > t);
-            if (active < 0) active = clipWords.length - 1;
-          }
-          // Fenêtre de quelques mots autour du mot actif, réduite si trop large.
-          let from = Math.max(0, active - 1);
-          let to = Math.min(clipWords.length, active + 4);
-          ctx.font = "bold 60px system-ui, sans-serif";
-          const measure = (a: number, b: number) =>
-            clipWords.slice(a, b).reduce((sum, w) => sum + ctx.measureText(w.text).width + 24, -24);
-          while (to - from > 1 && measure(from, to) > 920) to -= 1;
-          while (to - from > 1 && measure(from, to) > 920) from += 1;
-          let x = 540 - measure(from, to) / 2;
-          ctx.textAlign = "left";
-          for (let k = from; k < to; k++) {
-            const w = clipWords[k];
-            ctx.fillStyle = k === active ? "#ffc800" : "#fff";
-            ctx.fillText(w.text, x, 1690);
-            x += ctx.measureText(w.text).width + 24;
-          }
-        } else {
-          ctx.fillStyle = "#fff";
-          ctx.font = "bold 60px system-ui, sans-serif";
-          const text = (clip.caption || clip.title).slice(0, 90);
-          ctx.fillText(text, 540, 1690, 960);
-        }
-      };
-      const timer = setInterval(draw, 1000 / 30);
-      // L'export rejoue le clip en temps réel, dans son intégralité
-      // (plus de limite de 15 s : un clip dure au maximum ~90 s, le
-      // temps d'attente reste acceptable et il est annoncé avant).
       const exportSeconds = clip.end - clip.start;
-      await new Promise<void>((resolve) => setTimeout(resolve, exportSeconds * 1000));
-      clearInterval(timer);
-      video.pause();
-      rec.stop();
-      await done;
-      const blob = new Blob(chunks, { type: "video/webm" });
+      let format: "mp4" | "webm" = "webm";
+      let fallbackNote = "";
+      let result: { blob: Blob; hasAudio: boolean };
+      if (mp4RecorderSupported()) {
+        // Safari (iPhone / Mac) : MP4 direct avec MediaRecorder.
+        format = "mp4";
+        result = await recordWithMediaRecorder(clip, video, "mp4");
+      } else if (webCodecsMp4Supported()) {
+        // Chrome / Edge / Firefox récents : MP4 via WebCodecs + mp4-muxer.
+        format = "mp4";
+        try {
+          result = await recordMp4WebCodecs(clip, video);
+        } catch {
+          // Repli WebM : l'export ne doit jamais échouer pour le format.
+          fallbackNote = " (MP4 non disponible sur ce navigateur : export WebM à la place)";
+          format = "webm";
+          result = await recordWithMediaRecorder(clip, video, "webm");
+        }
+      } else {
+        result = await recordWithMediaRecorder(clip, video, "webm");
+      }
+      const ext = format === "mp4" ? "mp4" : "webm";
       const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `klipiz-clip-${i + 1}.webm`;
+      a.href = URL.createObjectURL(result.blob);
+      a.download = `klipiz-clip-${i + 1}.${ext}`;
       a.click();
       setStatus(
-        `Clip exporté en WebM 9:16 1080×1920 (${Math.round(exportSeconds)} s, ${hasAudio ? "avec le son de la vidéo" : "sans son — la vidéo source n'a pas de piste audio"}, avec sous-titres incrustés mot à mot${isFree ? ", filigrane Klipiz (compte gratuit)" : ""}).`,
+        `Clip exporté en ${format === "mp4" ? "MP4" : "WebM"} 9:16 1080×1920 (${Math.round(exportSeconds)} s, ${result.hasAudio ? "avec le son de la vidéo" : "sans son — la vidéo source n'a pas de piste audio"}, avec sous-titres incrustés mot à mot${isFree ? ", filigrane Klipiz (compte gratuit)" : ""})${fallbackNote}.`,
       );
       // Analytics (Vercel, sans cookie) : compter les exports.
-      track("export", { clipSeconds: Math.round(exportSeconds) });
+      track("export", { clipSeconds: Math.round(exportSeconds), format });
     } catch (e: any) {
       setError(`Export impossible : ${e?.message || "erreur inconnue"}.`);
     } finally {
@@ -500,7 +755,7 @@ export default function StudioPage() {
     <div className="py-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-2xl font-bold">Studio</h1>
-        <p className="rounded-full bg-accent px-3 py-1.5 text-sm font-extrabold text-accentText">
+        <p className="max-w-full break-words rounded-full bg-accent px-3 py-1.5 text-sm font-extrabold text-accentText">
           ⚡ {me.totalCredits} crédits ({me.creditsMonthly} {me.plan === "free" ? "d'essai" : "mensuels"} + {me.creditsPurchased} achetés) — Plan {me.plan}
         </p>
       </div>
@@ -516,7 +771,7 @@ export default function StudioPage() {
         </p>
       </div>
 
-      <div className="mt-6 flex gap-2">
+      <div className="mt-6 flex flex-wrap gap-2">
         <button onClick={() => setTab("upload")} className={`rounded-full px-4 py-2 font-semibold ${tab === "upload" ? "bg-accent text-accentText" : "bg-surface2 border border-border"}`}>Importer un fichier</button>
         <button onClick={() => setTab("youtube")} className={`rounded-full px-4 py-2 font-semibold ${tab === "youtube" ? "bg-accent text-accentText" : "bg-surface2 border border-border"}`}>URL YouTube</button>
       </div>
@@ -549,6 +804,24 @@ export default function StudioPage() {
             <p className="mt-2 text-xs text-dim">Téléchargement via le worker yt-dlp (720p max, 2 h max, 500 Mo max). Le fichier est ensuite transcrit dans ton navigateur, comme un fichier importé.</p>
           )}
           {ytDownloading && <p className="mt-2 text-sm text-dim">Téléchargement en cours : ça peut prendre quelques minutes selon la durée de la vidéo. Ne ferme pas la page.</p>}
+          {/anti-robot|cookies/i.test(error) && (
+            <div className="mt-3 rounded-[14px] border border-coral bg-surface2 p-4 text-sm">
+              <p className="font-bold">YouTube bloque le téléchargement sur ce serveur — voici le chemin qui marche</p>
+              <p className="mt-1 text-dim">
+                YouTube demande une vérification anti-robot aux serveurs de téléchargement : même en réessayant,
+                ça peut rester bloqué. La solution fiable, c&apos;est ta propre vidéo, depuis YouTube Studio :
+              </p>
+              <ol className="mt-2 list-decimal space-y-1 pl-5 text-dim">
+                <li>Ouvre <strong className="text-text">YouTube Studio</strong> sur ton ordinateur ou ton téléphone.</li>
+                <li>Va dans <strong className="text-text">Contenu</strong>, trouve ta vidéo.</li>
+                <li>Sur la vidéo, touche les <strong className="text-text">trois points ⋮</strong>, puis <strong className="text-text">Télécharger</strong>.</li>
+                <li>Reviens ici, onglet <strong className="text-text">Importer un fichier</strong>, et importe le fichier téléchargé.</li>
+              </ol>
+              <button onClick={downloadYoutube} disabled={busy} className="mt-3 rounded-full border border-border px-4 py-2 text-sm font-semibold disabled:opacity-50">
+                Réessayer quand même le téléchargement
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -612,8 +885,8 @@ export default function StudioPage() {
               <p>Solde après : {Math.max(0, me.totalCredits - cost)} crédits</p>
             )}
           </div>
-          {error && <p className="mt-3 rounded-lg border border-coral px-4 py-3 text-sm font-semibold text-coral">{error}</p>}
-          {status && <p className="mt-3 text-sm text-dim">{status}</p>}
+          {error && <p className="mt-3 break-words rounded-lg border border-coral px-4 py-3 text-sm font-semibold text-coral">{error}</p>}
+          {status && <p className="mt-3 break-words text-sm text-dim">{status}</p>}
           <button onClick={generate} disabled={busy || !duration} className="mt-4 w-full rounded-full bg-accent px-6 py-3 font-bold text-accentText disabled:opacity-50">
             {busy ? "Génération…" : `Générer ${clipCount} clip${clipCount > 1 ? "s" : ""} — ${cost} crédits`}
           </button>
@@ -656,11 +929,11 @@ export default function StudioPage() {
                   <textarea className="mt-1 w-full rounded-lg border border-border bg-surface2 px-3 py-2.5 text-sm" rows={3} value={current.caption || current.title} onChange={(e) => updateCaption(selected, e.target.value)} />
                 </label>
                 <button onClick={() => exportClip(selected)} disabled={exporting || !fileUrl} className="mt-3 w-full rounded-full bg-text px-4 py-2.5 font-bold text-bg disabled:opacity-40">
-                  {exporting ? "Export…" : "Exporter ce clip en WebM 9:16 1080p"}
+                  {exporting ? "Export…" : "Exporter ce clip en MP4 1080p"}
                 </button>
                 <p className="mt-2 text-xs text-dim">
-                  Export WebM 9:16, clip entier, avec le son de la vidéo source quand elle en a une. Sous-titres mot à mot quand la transcription Whisper est disponible ; pour une vidéo YouTube, les sous-titres suivent les segments de sous-titres YouTube, affichés segment par segment
-                  {me?.plan === "free" ? ", avec filigrane « Klipiz » (compte gratuit — passe à un plan payant pour l'enlever)" : ", sans filigrane"}.
+                  Export MP4 9:16 1080×1920, clip entier, avec le son de la vidéo source quand elle en a une. Sous-titres mot à mot quand la transcription Whisper est disponible ; pour une vidéo YouTube, les sous-titres suivent les segments de sous-titres YouTube, affichés segment par segment
+                  {me?.plan === "free" ? ", avec filigrane « Klipiz » (compte gratuit — passe à un plan payant pour l'enlever)" : ", sans filigrane"}. Sur les navigateurs qui ne savent pas faire du MP4, l&apos;export se fait en WebM 9:16 (même qualité d&apos;image, à convertir en MP4 si ton application l&apos;exige).
                 </p>
                 {!fileUrl && <p className="mt-2 text-xs text-dim">Export indisponible pour une URL YouTube : importe le fichier vidéo.</p>}
               </div>

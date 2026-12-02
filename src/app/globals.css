@@ -35,6 +35,22 @@ summary {
   min-height: 2.25rem;
 }
 
+/* Mobile : cibles tactiles de 44 px (recommandation tactile) sur les
+   écrans tactiles — le produit est surtout testé sur téléphone. */
+@media (pointer: coarse) {
+  button,
+  input,
+  select,
+  summary {
+    min-height: 2.75rem;
+  }
+}
+
+img,
+video {
+  max-width: 100%;
+}
+
 input,
 select,
 textarea {

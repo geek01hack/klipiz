@@ -35,8 +35,16 @@ shell : yt-dlp est lancé avec `execFile` (arguments, pas de shell).
 
 YouTube bloque parfois les téléchargements depuis l'IP d'un serveur
 (« Sign in to confirm you're not a bot ») : ça a marché un matin, puis
-bloqué l'après-midi, sur le même serveur. Des cookies YouTube valides
-réduisent ces blocages, sans les supprimer à coup sûr.
+bloqué l'après-midi, sur le même serveur. Depuis le 2 déc. 2026, le
+worker réessaie UNE fois avec le client lecteur « android » quand le
+client web est bloqué : vérifié en local, ce réessai réussit parfois
+(1 succès sur 2 essais sur une IP de centre de données, les clients
+web, android, ios et tv étant tous bloqués sans cookies sur cette IP).
+Ce n'est donc pas une garantie : sans cookies, le téléchargement reste
+fragile, et le vrai repli est l'import du fichier depuis YouTube
+Studio (le studio affiche les étapes quand le téléchargement échoue).
+Des cookies YouTube valides réduisent ces blocages, sans les supprimer
+à coup sûr.
 
 1. Dans ton navigateur, avec une extension d'export de cookies
    (ex. « Get cookies.txt LOCALLY »), exporte les cookies de

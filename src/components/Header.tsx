@@ -8,6 +8,10 @@ import { signOut } from "next-auth/react";
 
 export default function Header() {
   const [me, setMe] = useState<any>(undefined);
+  // Menu mobile : la navigation complète est cachée sous 640 px (sm) —
+  // sans menu, un téléphone n'avait aucun lien vers Tarifs, FAQ, Studio
+  // ou Mon compte. Le bouton ☰ ouvre un panneau vertical.
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     fetch("/api/auth/me")
@@ -64,7 +68,7 @@ export default function Header() {
             Mon compte
           </Link>
         </nav>
-        <div className="flex items-center gap-2 text-sm">
+        <div className="flex min-w-0 items-center gap-2 text-sm">
           {me ? (
             <>
               <span className="hidden rounded-full bg-accent px-3 py-1.5 text-xs font-extrabold text-accentText md:inline">
@@ -83,12 +87,43 @@ export default function Header() {
                 href="/inscription"
                 className="rounded-full bg-accent px-3 py-1.5 font-bold text-accentText"
               >
-                Commencer gratuitement
+                <span className="sm:hidden">Commencer</span>
+                <span className="hidden sm:inline">Commencer gratuitement</span>
               </Link>
             </>
           )}
+          <button
+            onClick={() => setMenuOpen((o) => !o)}
+            aria-label={menuOpen ? "Fermer le menu" : "Ouvrir le menu"}
+            aria-expanded={menuOpen}
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-border text-base font-bold sm:hidden"
+          >
+            {menuOpen ? "✕" : "☰"}
+          </button>
         </div>
       </div>
+      {menuOpen && (
+        <nav className="border-t border-border px-4 py-2 text-sm sm:hidden">
+          {[
+            ["Fonctionnement", "/#fonctionnement"],
+            ["Fonctionnalités", "/#fonctionnalites"],
+            ["Tarifs", "/#tarifs"],
+            ["FAQ", "/#faq"],
+            ["Démo", "/demo"],
+            ["Studio", "/studio"],
+            ["Mon compte", "/compte"],
+          ].map(([label, href]) => (
+            <Link
+              key={href}
+              href={href}
+              onClick={() => setMenuOpen(false)}
+              className="block rounded-lg px-3 py-2.5 font-semibold hover:bg-surface2"
+            >
+              {label}
+            </Link>
+          ))}
+        </nav>
+      )}
     </header>
   );
 }

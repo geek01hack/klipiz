@@ -63,7 +63,7 @@ const STEPS = [
   {
     n: "3",
     title: "Tu exportes",
-    text: "Des clips 9:16 en 1080p, sous-titrés mot à mot, à télécharger et à publier.",
+    text: "Des clips MP4 9:16 en 1080p, sous-titrés mot à mot, à télécharger et à publier.",
   },
 ];
 

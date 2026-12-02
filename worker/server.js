@@ -131,8 +131,16 @@ function checkSecret(req) {
   return typeof key === "string" && key.length > 0 && key === SHARED_SECRET;
 }
 
-/** Télécharge la vidéo en mp4 (720p max) dans un fichier temporaire. */
-function downloadVideo(videoId) {
+/** Télécharge la vidéo en mp4 (720p max) dans un fichier temporaire.
+ * En cas de blocage anti-robot, on réessaie UNE fois avec le client
+ * lecteur « android » de YouTube (parfois moins bloqué que le client web
+ * par défaut sur une IP de serveur). Vérifié le 2 déc. 2026 depuis une
+ * IP de centre de données : les clients web, android, ios et tv sont
+ * TOUS bloqués sans cookies — le réessai n'est donc pas une garantie,
+ * juste une deuxième chance quand l'IP n'est que partiellement marquée.
+ * Sans cookies, le téléchargement reste fragile : le vrai repli est
+ * l'import du fichier depuis YouTube Studio (voir le message d'erreur). */
+function downloadVideo(videoId, attempt = 0) {
   return new Promise((resolve, reject) => {
     const tmpFile = path.join(
       os.tmpdir(),
@@ -146,6 +154,15 @@ function downloadVideo(videoId) {
       // Cookies YouTube optionnels (voir setupCookies) : quand ils sont
       // configurés, yt-dlp les envoie et YouTube bloque moins souvent.
       ...(cookiesConfigured ? ["--cookies", cookiesPath] : []),
+      // 2e tentative (attempt 1) : client lecteur android.
+      ...(attempt === 1 ? ["--extractor-args", "youtube:player_client=android"] : []),
+      // Reprises en cas d'erreur réseau passagère (pas du blocage anti-robot).
+      "--retries",
+      "2",
+      "--fragment-retries",
+      "2",
+      "--socket-timeout",
+      "30",
       "--match-filter",
       `duration < ${MAX_DURATION_SECONDS}`,
       "--max-filesize",
@@ -171,6 +188,12 @@ function downloadVideo(videoId) {
           return reject(new Error("Téléchargement trop long (plus de 5 minutes) : vidéo trop lourde ou connexion trop lente."));
         }
         if (/Sign in to confirm|not a bot|cookies-from-browser/i.test(stderrText)) {
+          if (attempt === 0) {
+            // 2e chance : on réessaie une fois avec le client android.
+            log("[yt-dlp]", videoId, "anti-robot sur le client web, nouvel essai avec le client android");
+            fs.unlink(tmpFile, () => undefined);
+            return downloadVideo(videoId, 1).then(resolve, reject);
+          }
           if (cookiesConfigured) {
             return reject(new Error("YouTube demande une vérification anti-robot même avec les cookies configurés sur ce serveur : cette vidéo ne peut pas être téléchargée ici. Essaie ta propre vidéo importée depuis YouTube Studio."));
           }

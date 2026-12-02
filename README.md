@@ -23,8 +23,9 @@ prêts à publier. Pour créateurs et formateurs.
   par compte (429 en français au-delà).
 - Studio : import d'un fichier vidéo ou URL YouTube, choix du nombre de clips
   de 1 à 10 (défaut 5) et de la durée (Auto, <30 s, 30-60 s, 60-90 s),
-  prévisualisation 9:16, édition des sous-titres, export WebM avec sous-titres
-  incrustés dans le navigateur (fichier importé uniquement).
+  prévisualisation 9:16, édition des sous-titres, export MP4 1080×1920 avec sous-titres
+  incrustés dans le navigateur (fichier importé uniquement ; WebM en repli sur les
+  navigateurs qui ne savent pas faire du MP4).
 - Transcription gratuite dans le navigateur avec Whisper (Transformers.js,
   Tiny ~40 Mo puis Base ~75 Mo, français, horodatage mot à mot). Le fichier ne
   part pas sur un serveur. Temps estimé affiché, Tiny proposé si l'appareil est
@@ -482,9 +483,10 @@ src/app/api/saspay/      # checkout, confirm (vérification serveur), webhook
   studio) : 330 crédits, une seule fois, à l'inscription. Les plans
   payants gardent « / mois ». Les crédits d'essai ne se réinitialisent
   jamais (`src/lib/auth.ts`).
-- Export : plus de limite de 15 s, le clip entier est exporté en WebM
-  9:16 1080×1920 (MediaRecorder du navigateur — WebM seulement, pas de
-  MP4, le navigateur ne le garantit pas). Sous-titres mot à mot dans l'export
+- Export : plus de limite de 15 s, le clip entier est exporté en MP4
+  9:16 1080×1920 (MediaRecorder en MP4 sur Safari, WebCodecs + mp4-muxer
+  sur Chrome / Edge / Firefox récents, WebM en repli sinon — le fichier
+  ne part sur aucun serveur). Sous-titres mot à mot dans l'export
   quand les horodatages existent (mot en cours en jaune), sinon la ligne
   entière. Filigrane « Klipiz » discret sur l'export des comptes
   gratuits seulement, jamais pour les plans payants.

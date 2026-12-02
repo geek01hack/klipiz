@@ -66,8 +66,8 @@ export default function CguPage() {
         fait dans ton navigateur. Les clips générés sont conservés 7 jours dans ton compte, puis
         supprimés automatiquement : exporte tes clips avant ce délai. Tu restes responsable de
         tes vidéos : n&apos;importe que des vidéos dont tu as les droits, et respecte les
-        conditions YouTube si tu utilises une URL YouTube. Les clips sont exportés en WebM
-        9:16 1080×1920. Les comptes gratuits exportent avec
+        conditions YouTube si tu utilises une URL YouTube. Les clips sont exportés en MP4
+        9:16 1080×1920 (WebM sur les navigateurs qui ne savent pas faire du MP4). Les comptes gratuits exportent avec
         un filigrane discret « Klipiz » ; les plans payants exportent sans filigrane.
       </p>
 
