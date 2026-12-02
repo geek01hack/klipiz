@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "../../../../lib/auth";
-import { sendVerificationEmail } from "../../../../lib/email";
+import { sendVerificationEmail, userMessageForEmailError } from "../../../../lib/email";
 import { checkRateLimit, rateLimitResponse } from "../../../../lib/rateLimit";
 import { createEmailVerificationToken } from "../../../../lib/tokens";
 
@@ -26,7 +26,10 @@ export async function POST(req: Request) {
       });
     }
     if (!result.sent) {
-      return NextResponse.json({ ok: false, error: "Envoi impossible pour le moment. Réessaie plus tard." });
+      // Message précis selon la cause réelle (clé invalide, domaine non
+      // vérifié, limite atteinte…) ; l'erreur exacte de Resend est dans
+      // le journal /admin-stats, pas à l'écran.
+      return NextResponse.json({ ok: false, error: userMessageForEmailError(result.error) });
     }
     return NextResponse.json({ ok: true, message: "E-mail de vérification envoyé. Vérifie ta boîte de réception (et les spams)." });
   } catch (e) {

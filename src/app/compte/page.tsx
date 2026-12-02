@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import Pricing from "../../components/Pricing";
 import { PLAN_ORDER, PLANS, PACK_ORDER, PACKS, eurLabel } from "../../lib/pricing";
 
 export default function ComptePage() {
@@ -149,12 +148,26 @@ export default function ComptePage() {
       {me.emailVerified === true && (
         <p className="mt-2 text-sm text-dim">E-mail vérifié ✓</p>
       )}
+      {/* Solde : le bandeau « Crédits épuisés ? » ne s'affiche que quand le
+          solde ne permet plus de couper une seule minute (moins de 33
+          crédits). Sinon, on affiche simplement le solde et le plan. */}
       <div className="mt-4 rounded-[14px] border border-border bg-surface p-5">
-        <p className="font-bold">Crédits épuisés ?</p>
-        <p className="mt-1 text-sm">
-          Solde : <strong>{me.totalCredits} crédits</strong> ({me.creditsMonthly} {me.plan === "free" ? "d'essai (une seule fois, à l'inscription)" : "mensuels"} + {me.creditsPurchased} achetés, qui n&apos;expirent jamais). Plan : {me.plan}.
-        </p>
-        <p className="mt-1 text-sm">Deux choix : passer au plan supérieur, ou acheter un pack.</p>
+        {(me.totalCredits ?? 0) < 33 ? (
+          <>
+            <p className="font-bold">Crédits épuisés ?</p>
+            <p className="mt-1 text-sm">
+              Solde : <strong>{me.totalCredits} crédits</strong> ({me.creditsMonthly} {me.plan === "free" ? "d'essai (une seule fois, à l'inscription)" : "mensuels"} + {me.creditsPurchased} achetés, qui n&apos;expirent jamais). Plan : {me.plan}.
+            </p>
+            <p className="mt-1 text-sm">Deux choix : passer au plan supérieur, ou acheter un pack.</p>
+          </>
+        ) : (
+          <>
+            <p className="font-bold">Ton solde</p>
+            <p className="mt-1 text-sm">
+              <strong>{me.totalCredits} crédits</strong> ({me.creditsMonthly} {me.plan === "free" ? "d'essai (une seule fois, à l'inscription)" : "mensuels"} + {me.creditsPurchased} achetés, qui n&apos;expirent jamais). Plan : {me.plan}.
+            </p>
+          </>
+        )}
         {msg && <p className="mt-2 rounded-lg bg-surface2 p-3 text-sm">{msg}</p>}
         {msg && (
           <p className="mt-2 text-sm">
@@ -203,9 +216,15 @@ export default function ComptePage() {
         })}
       </div>
 
-      <div className="mt-8">
-        <Pricing onChoose={(ref) => activate("plan", ref)} />
-      </div>
+      <p className="mt-8 text-xs text-dim">
+        Le prix à payer est celui en FCFA. L&apos;équivalent en euros est indicatif, au taux de
+        1 € = 655,957 FCFA. Aucun prix en dollars.
+      </p>
+      <p className="mt-2 text-xs text-dim">
+        Acheter un plan remplace tes crédits mensuels actuels par ceux du nouveau plan : les
+        crédits mensuels restants sont perdus. Tes crédits achetés en pack ne sont pas touchés,
+        ils n&apos;expirent jamais.
+      </p>
     </div>
   );
 }

@@ -12,8 +12,41 @@
 
 import { Resend } from "resend";
 import { appUrl } from "./saspay";
+import { prisma } from "./db";
 
 export type SendResult = { sent: boolean; skipped?: boolean; error?: string };
+
+/** Enregistre une erreur serveur dans le journal consultable sur
+ * /admin-stats (compte admin). L'erreur exacte de Resend y apparaît,
+ * au lieu d'être perdue dans les logs Vercel. Ne bloque jamais l'envoi.
+ * Aucune donnée personnelle n'est stockée : juste le message d'erreur. */
+async function logServerError(message: string): Promise<void> {
+  try {
+    await prisma.errorLog.create({ data: { source: "server", message: message.slice(0, 1000) } });
+  } catch {
+    // Journal indisponible : on ne casse pas l'envoi pour autant.
+  }
+}
+
+/** Traduit l'erreur brute de Resend en message clair pour l'utilisateur.
+ * Le message brut (technique, en anglais) est gardé dans les logs et le
+ * journal, jamais affiché tel quel à l'écran. */
+export function userMessageForEmailError(rawError: string | undefined): string {
+  const e = (rawError ?? "").toLowerCase();
+  if (e.includes("only send testing emails to your own email address") || e.includes("invalid_to_address")) {
+    return "La vérification par e-mail n'est pas encore possible : sans domaine vérifié, Resend n'envoie qu'à sa propre adresse de compte. Contacte le support.";
+  }
+  if (e.includes("invalid api key") || e.includes("invalid_api_key") || e.includes("api key")) {
+    return "L'envoi d'e-mails est en panne côté configuration. Contacte le support.";
+  }
+  if (e.includes("rate limit") || e.includes("too many requests") || e.includes("429")) {
+    return "Trop d'envois d'un coup. Réessaie dans quelques minutes.";
+  }
+  if (e.includes("domain is not verified") || e.includes("invalid_from_address")) {
+    return "L'adresse d'envoi n'est pas vérifiée. Contacte le support.";
+  }
+  return "Envoi impossible pour le moment. Réessaie plus tard.";
+}
 
 function resendClient(): Resend | null {
   const key = process.env.RESEND_API_KEY?.trim();
@@ -37,14 +70,24 @@ async function sendEmail(to: string, subject: string, html: string): Promise<Sen
     return { sent: false, skipped: true };
   }
   try {
-    const { error } = await client.emails.send({ from: fromAddress(), to, subject, html });
+    const { data, error } = await client.emails.send({ from: fromAddress(), to, subject, html });
     if (error) {
-      console.error(`[email] Resend a refusé l'envoi à ${to} :`, error.message);
+      const detail = `Resend a refusé l'envoi à ${to} : ${error.name ?? "erreur"} (${error.message})`;
+      console.error(`[email] ${detail}`);
+      await logServerError(detail);
       return { sent: false, error: error.message };
+    }
+    if (!data?.id) {
+      const detail = `Resend : envoi à ${to} sans identifiant de message retourné.`;
+      console.error(`[email] ${detail}`);
+      await logServerError(detail);
+      return { sent: false, error: "Aucun identifiant de message retourné." };
     }
     return { sent: true };
   } catch (e) {
-    console.error(`[email] Erreur d'envoi à ${to} :`, e);
+    const detail = `Erreur d'envoi à ${to} : ${e instanceof Error ? e.message : String(e)}`;
+    console.error(`[email] ${detail}`);
+    await logServerError(detail);
     return { sent: false, error: "Envoi impossible pour le moment." };
   }
 }
