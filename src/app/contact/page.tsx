@@ -34,9 +34,9 @@ export default function ContactPage() {
       <div className="mt-6 rounded-[14px] border border-border bg-surface p-5 text-sm">
         <p className="font-display font-bold">Avant d&apos;écrire, vérifie :</p>
         <ul className="mt-2 space-y-1 text-dim">
-          <li>• Paiement non confirmé ? Attends quelques minutes : la vérification côté SasPay peut prendre un moment, puis actualise ton compte.</li>
+          <li>• Paiement non confirmé ? Attends quelques minutes : la confirmation du paiement peut prendre un moment, puis actualise ton compte.</li>
           <li>• Crédits insuffisants ? Le coût (33 crédits = 1 minute, minute entamée = minute facturée) est affiché dans le studio avant chaque génération.</li>
-          <li>• Export sans son ? Vérifie que ta vidéo source a bien une piste audio.</li>
+          <li>• Export sans son ? Vérifie que ta vidéo a bien du son.</li>
           <li>• Transcription refusée ? Au-delà de 60 minutes, découpe ta vidéo d&apos;abord.</li>
         </ul>
       </div>

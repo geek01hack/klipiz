@@ -50,30 +50,21 @@ export default function DemoPage() {
       </div>
 
       <div className="mt-8 rounded-card border border-border bg-surface p-5">
-        <h2 className="font-display text-xl font-bold">Démo réelle à venir : vidéo + transcription vérifiées</h2>
+        <h2 className="font-display text-xl font-bold">La transcription et les clips arrivent bientôt</h2>
         <p className="mt-2 text-sm text-dim">
-          La transcription Whisper et les 5 clips proposés ne sont pas affichés ici, parce que le texte transcrit
-          lors du test du 1er déc. 2026 n&apos;a été sauvegardé nulle part. On ne montre pas de mots inventés.
+          La transcription et les 5 clips proposés ne sont pas encore affichés ici : on ne montre
+          pas de mots inventés. En attendant, essaie avec ta propre vidéo dans le Studio.
         </p>
-        <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm">
-          <li>Ouvre le Studio et importe la vidéo ci-dessus (télécharge-la depuis cette page, ou prends le fichier dans le dépôt : <code>public/demo/macron-9-mai-2022.webm</code>).</li>
-          <li>Lance la transcription Whisper (modèle Base, français) et laisse-la finir : le texte et les mots horodatés s&apos;affichent dans le Studio.</li>
-          <li>Génère 5 clips, vérifie qu&apos;ils ne se chevauchent pas et note leurs plages (début – fin) et leurs titres.</li>
-          <li>Crée <code>src/app/demo/demo-data.ts</code> avec la transcription (texte + mots horodatés) et les 5 clips, puis remplace l&apos;encadré ci-dessous par ces vraies données.</li>
-          <li>Re-teste la page /demo sur téléphone et sur ordinateur avant de la partager.</li>
-        </ol>
       </div>
 
       <div className="mt-6 rounded-card border border-border bg-surface p-5">
-        <h2 className="font-display text-xl font-bold">Transcription (à venir)</h2>
+        <h2 className="font-display text-xl font-bold">Transcription (bientôt)</h2>
         <p className="mt-2 text-sm text-dim">
-          Exemple généré par Whisper, à vérifier : aucun texte n&apos;est affiché ici pour l&apos;instant, parce
-          qu&apos;aucune transcription vérifiée de cette vidéo n&apos;existe dans le dépôt.
+          Aucun texte n&apos;est affiché ici pour l&apos;instant : on attend une transcription vérifiée de cette vidéo.
         </p>
-        <h2 className="mt-6 font-display text-xl font-bold">Les 5 clips proposés (à venir)</h2>
+        <h2 className="mt-6 font-display text-xl font-bold">Les 5 clips proposés (bientôt)</h2>
         <p className="mt-2 text-sm text-dim">
-          Aucune plage de clip n&apos;est affichée ici pour l&apos;instant : les plages du test du 1er déc. 2026
-          n&apos;ont pas été sauvegardées (et les clips 4 et 5 se chevauchaient, donc elles étaient fausses).
+          Aucun clip n&apos;est affiché ici pour l&apos;instant.
         </p>
       </div>
 

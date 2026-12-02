@@ -38,7 +38,7 @@ export const FAQS: FaqItem[] = [
   },
   {
     q: "La transcription est-elle gratuite ?",
-    a: "Oui, dans ton navigateur, avec Whisper (Base par défaut, Tiny en option si tu veux aller vite), en français, avec horodatage mot à mot. Ton fichier ne part pas sur un serveur. Le modèle se télécharge une fois, puis reste en cache. Tu peux aussi coller ton texte à la place. La transcription est en test : vérifie les sous-titres avant de publier. Limite : au-delà de 30 minutes, un avertissement s'affiche avant de lancer ; au-delà de 60 minutes, la transcription est refusée — découpe ta vidéo d'abord.",
+    a: "Oui, gratuitement, en français. Ton fichier ne part pas sur un serveur. Tu peux aussi coller ton texte à la place. La transcription est en test : vérifie les sous-titres avant de publier. Au-delà de 30 minutes, ça peut être très long ; au-delà de 60 minutes, découpe ta vidéo d'abord.",
   },
   {
     q: "Combien de clips puis-je faire à partir d'une vidéo ?",
@@ -46,19 +46,19 @@ export const FAQS: FaqItem[] = [
   },
   {
     q: "Et une vidéo YouTube ?",
-    a: "Colle son URL dans le studio : Klipiz récupère le titre, la durée et les sous-titres déjà présents, gratuitement. Si la vidéo n'a pas de sous-titres, Klipiz le dit clairement et n'invente rien. Tu peux aussi télécharger la vidéo depuis le studio (bouton après l'analyse) pour la transcrire et exporter les clips ; sinon, télécharge ta propre vidéo depuis YouTube Studio, puis importe-la. Télécharger une vidéo dépend de ses droits et des conditions YouTube.",
+    a: "Colle son URL dans le studio : Klipiz récupère le titre, la durée et les sous-titres déjà présents, gratuitement. Si la vidéo n'a pas de sous-titres, Klipiz le dit clairement et n'invente rien. Tu peux aussi récupérer la vidéo depuis le studio (bouton après l'analyse) pour la transcrire et exporter les clips ; sinon, télécharge ta propre vidéo depuis YouTube Studio, puis importe-la. Récupérer une vidéo dépend de ses droits et des conditions YouTube.",
   },
   {
     q: "Dans quel format sont exportés les clips ?",
-    a: "En MP4 vertical 9:16 (1080×1920), avec le son de la vidéo source quand elle en a une, et les sous-titres incrustés. Le MP4 marche sur Safari (iPhone, Mac) et sur les navigateurs récents (Chrome, Edge, Firefox) ; sur les navigateurs plus anciens qui ne savent pas faire du MP4, l'export se fait en WebM 9:16, même qualité d'image — convertis-le en MP4 si ton application l'exige. Pour une vidéo importée et transcrite avec Whisper, les sous-titres sont mot à mot (le mot en cours est surligné). Pour une vidéo YouTube, les sous-titres viennent des segments de sous-titres YouTube : l'export les affiche segment par segment, pas mot à mot. Le clip entier est exporté, sans limite de durée. Les comptes gratuits exportent avec un filigrane discret « Klipiz » ; les plans payants exportent sans filigrane.",
+    a: "Tes clips sont des vidéos verticales 9:16, avec le son et les sous-titres incrustés. Pour une vidéo importée et transcrite ici, les sous-titres sont mot à mot (le mot en cours est surligné). Pour une vidéo YouTube, les sous-titres suivent ceux de YouTube, affichés phrase par phrase, pas mot à mot. Le clip entier est exporté. Les comptes gratuits exportent avec un filigrane discret « Klipiz » ; les plans payants exportent sans filigrane.",
   },
   {
     q: "Mes vidéos sont-elles gardées ?",
-    a: "Non. Le traitement se fait dans ton navigateur quand c'est possible : ton fichier n'est jamais envoyé sur un serveur pour la transcription. Les clips générés restent dans ton compte 7 jours, puis sont supprimés automatiquement : exporte tes clips avant ce délai.",
+    a: "Non. Ton fichier n'est jamais envoyé sur un serveur pour la transcription. Les clips générés restent dans ton compte 7 jours, puis sont supprimés automatiquement : exporte tes clips avant ce délai.",
   },
   {
     q: "Le score de viralité est-il fiable ?",
-    a: "Non, pas encore : il est indicatif. Les clips suivent les vrais timecodes des paroles quand la transcription est disponible, mais le score reste une indication, pas une promesse de vues.",
+    a: "Non, pas encore : il est indicatif. Les clips suivent les paroles quand la transcription est disponible, mais le score reste une indication, pas une promesse de vues.",
   },
 ];
 

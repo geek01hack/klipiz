@@ -5,12 +5,12 @@ import { FAQS, faqJsonLd } from "../../lib/faq";
 export const metadata: Metadata = {
   title: "FAQ — Klipiz : prix, crédits, YouTube, export, paiement",
   description:
-    "Toutes les réponses sur Klipiz : combien ça coûte (Base 2 000, Créateur 5 900, Pro 16 000 FCFA), 33 crédits = 1 minute, 330 crédits offerts à l'inscription, YouTube, export MP4 9:16 et paiement Mobile Money.",
+    "Toutes les réponses sur Klipiz : combien ça coûte (Base 2 000, Créateur 5 900, Pro 16 000 FCFA), 33 crédits = 1 minute, 330 crédits offerts à l'inscription, YouTube, clips verticaux sous-titrés et paiement Mobile Money.",
   alternates: { canonical: "https://klipiz.vercel.app/faq" },
   openGraph: {
     title: "FAQ — Klipiz : prix, crédits, YouTube, export, paiement",
     description:
-      "Toutes les réponses sur Klipiz : prix en FCFA, 33 crédits = 1 minute, 330 crédits offerts, YouTube, export MP4 9:16 et paiement Mobile Money.",
+      "Toutes les réponses sur Klipiz : prix en FCFA, 33 crédits = 1 minute, 330 crédits offerts, YouTube, clips verticaux sous-titrés et paiement Mobile Money.",
     url: "https://klipiz.vercel.app/faq",
     images: [{ url: "/og.png", width: 1200, height: 630, alt: "Klipiz — 1 vidéo longue devient jusqu'à 10 shorts sous-titrés en français" }],
   },

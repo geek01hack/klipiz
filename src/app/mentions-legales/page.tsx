@@ -23,8 +23,8 @@ export default function MentionsLegalesPage() {
       <h2 className="mt-8 font-display text-xl font-bold">Hébergement</h2>
       <p className="mt-2 text-sm text-dim">
         Site hébergé par Vercel Inc., 440 N Barranca Ave #4133, Covina, CA 91723, États-Unis
-        (vercel.com). Le téléchargement des vidéos YouTube passe par un serveur dédié (worker
-        yt-dlp) hébergé par Render (render.com).
+        (vercel.com). La récupération des vidéos YouTube passe par un serveur dédié
+        hébergé par Render (render.com).
       </p>
 
       <h2 className="mt-8 font-display text-xl font-bold">Données personnelles</h2>
@@ -33,7 +33,7 @@ export default function MentionsLegalesPage() {
         pour ton compte, ton solde de crédits, tes projets et clips générés, et l&apos;historique de
         tes paiements (montant, statut, sans jamais stocker tes coordonnées bancaires ni ton
         numéro Mobile Money — le paiement est traité par SasPay). Ta vidéo n&apos;est jamais
-        envoyée sur un serveur pour la transcription : elle est traitée dans ton navigateur.
+        envoyée sur un serveur pour la transcription.
       </p>
       <p className="mt-2 text-sm text-dim">
         Tes clips sont conservés 7 jours dans ton compte, puis supprimés automatiquement. Tu peux

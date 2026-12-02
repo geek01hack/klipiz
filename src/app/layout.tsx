@@ -58,7 +58,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Header />
         <main className="mx-auto max-w-6xl px-4 pb-16">{children}</main>
         <footer className="border-t border-border py-8 text-center text-xs text-dim">
-          <p>Klipiz — En FCFA, par Mobile Money. Transcription gratuite dans ton navigateur, en test.</p>
+          <p>Klipiz — En FCFA, par Mobile Money. Transcription gratuite, en test.</p>
           <p className="mt-1">Aucun utilisateur, témoignage ou résultat inventé.</p>
           <p className="mt-3 space-x-4">
             <Link className="font-semibold text-accent underline" href="/demo">Démo</Link>

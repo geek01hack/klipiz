@@ -241,7 +241,7 @@ const ATTEMPT_DELAY_MS = 2000; // pause entre deux clients, pour ne pas marteler
  * passe — si la vidéo est vraiment privée, les 7 clients échouent et
  * le message final le dit honnêtement. */
 function classifyYtDlpError(stderrText, killed) {
-  if (killed) return { kind: "timeout", message: "Téléchargement trop long (plus de 5 minutes) : vidéo trop lourde ou connexion trop lente." };
+  if (killed) return { kind: "timeout", message: "La récupération a pris trop de temps." };
   if (/Sign in to confirm|not a bot|cookies-from-browser|Verify you are a human/i.test(stderrText)) {
     return { kind: "antibot" };
   }
@@ -253,10 +253,10 @@ function classifyYtDlpError(stderrText, killed) {
     return { kind: "retry" };
   }
   if (/File is larger|exceeds the limit/i.test(stderrText)) {
-    return { kind: "fatal", message: "Vidéo trop lourde (limite : 500 Mo)." };
+    return { kind: "fatal", message: "Vidéo trop lourde pour être récupérée ici." };
   }
   if (/match-filter|longer than/i.test(stderrText)) {
-    return { kind: "fatal", message: "Vidéo trop longue (limite : 2 heures)." };
+    return { kind: "fatal", message: "Vidéo trop longue pour être récupérée ici." };
   }
   // Erreur inconnue : on réessaie avec le client suivant au lieu
   // d'affirmer que la vidéo est introuvable (voir correctif ci-dessus).
@@ -326,19 +326,19 @@ function downloadOnce(videoId, attempt, tmpFile, timeoutMs) {
       fs.stat(tmpFile, (statErr, stat) => {
         if (statErr || !stat) {
           fs.unlink(tmpFile, () => undefined);
-          const error = new Error("Téléchargement terminé mais fichier introuvable côté serveur.");
+          const error = new Error("On n'a pas pu récupérer cette vidéo. Réessaie.");
           error.kind = "fatal";
           return reject(error);
         }
         if (stat.size > MAX_BYTES) {
           fs.unlink(tmpFile, () => undefined);
-          const error = new Error("Vidéo trop lourde (limite : 500 Mo).");
+          const error = new Error("Vidéo trop lourde pour être récupérée ici.");
           error.kind = "fatal";
           return reject(error);
         }
         if (stat.size === 0) {
           fs.unlink(tmpFile, () => undefined);
-          const error = new Error("Téléchargement vide : la vidéo n'a pas pu être récupérée.");
+          const error = new Error("On n'a pas pu récupérer cette vidéo. Réessaie.");
           error.kind = "fatal";
           return reject(error);
         }
@@ -376,7 +376,7 @@ async function downloadVideo(videoId) {
     const remaining = DOWNLOAD_TIMEOUT_MS - (Date.now() - startedAt);
     if (remaining <= 0) {
       fs.unlink(tmpFile, () => undefined);
-      throw new Error("Téléchargement trop long (plus de 5 minutes) : vidéo trop lourde ou connexion trop lente.");
+      throw new Error("La récupération a pris trop de temps. Réessaie avec une vidéo plus courte.");
     }
     if (i > 0) {
       log("[yt-dlp]", videoId, `clients ${attempt.clients} : nouvel essai (après ${PLAYER_CLIENTS[i - 1].clients})`);
@@ -398,17 +398,22 @@ async function downloadVideo(videoId) {
   }
   fs.unlink(tmpFile, () => undefined);
   if (lastError && lastError.kind === "timeout") {
-    throw new Error("Téléchargement trop long (plus de 5 minutes) : vidéo trop lourde ou connexion trop lente.");
+    throw new Error("La récupération a pris trop de temps. Réessaie avec une vidéo plus courte.");
   }
-  // Tous les clients ont échoué : on dit la vraie cause (dernier
-  // message yt-dlp) au lieu de « vidéo introuvable ». Si la vidéo est
-  // vraiment privée ou supprimée, tous les clients renvoient
-  // « Video unavailable » et le détail le montre.
-  const detail = lastError && lastError.detail ? ` (détail YouTube : ${lastError.detail})` : "";
+  // Tous les clients ont échoué : le détail brut de yt-dlp reste dans
+  // le journal du serveur (voir log ci-dessous), jamais dans le message
+  // renvoyé à l'utilisateur.
+  if (lastError && lastError.detail) {
+    log("[download] échec", videoId, "détail :", lastError.detail);
+  }
   if (cookiesConfigured) {
-    throw new Error(`YouTube a bloqué le téléchargement sur ce serveur, même avec les cookies : la vidéo n'a pas pu être récupérée après tous les essais${detail}. Essaie ta propre vidéo importée depuis YouTube Studio.`);
+    const e = new Error("On n'a pas pu récupérer cette vidéo : YouTube bloque le téléchargement. Essaie avec une autre vidéo, ou importe ton fichier depuis YouTube Studio.");
+    e.kind = "blocked";
+    throw e;
   }
-  throw new Error(`YouTube demande une vérification anti-robot sur ce serveur : cette vidéo ne peut pas être téléchargée sans cookies${detail}. Essaie ta propre vidéo importée depuis YouTube Studio.`);
+  const e2 = new Error("On n'a pas pu récupérer cette vidéo. Essaie avec une autre vidéo, ou importe ton fichier depuis YouTube Studio.");
+  e2.kind = "blocked";
+  throw e2;
 }
 
 /** Renvoie les infos d'une vidéo (titre, durée, formats ≤ 720p) sans la
@@ -441,7 +446,7 @@ async function fetchFormats(videoId) {
         try {
           return resolve({ info: JSON.parse(String(stdout || "{}")) });
         } catch {
-          return resolve({ error: { kind: "fatal", message: "Réponse YouTube illisible." } });
+          return resolve({ error: { kind: "fatal", message: "On n'a pas pu lire les infos de cette vidéo." } });
         }
       });
     });
@@ -478,12 +483,12 @@ async function fetchFormats(videoId) {
       log("[yt-dlp]", videoId, `formats : blocage sur les clients ${attempt.clients}, essai suivant`);
       continue;
     }
-    throw new Error((result.error && result.error.message) || "Vidéo introuvable ou non disponible.");
+    throw new Error((result.error && result.error.message) || "On n'a pas pu récupérer les infos de cette vidéo.");
   }
   if (lastAntibot) {
-    throw new Error("YouTube demande une vérification anti-robot sur ce serveur : les formats ne peuvent pas être listés sans cookies.");
+    throw new Error("On n'a pas pu récupérer les infos de cette vidéo. Essaie avec une autre vidéo.");
   }
-  throw new Error("Vidéo introuvable ou non disponible.");
+  throw new Error("On n'a pas pu récupérer les infos de cette vidéo. Essaie avec une autre vidéo.");
 }
 
 const server = http.createServer(async (req, res) => {
@@ -520,17 +525,17 @@ const server = http.createServer(async (req, res) => {
       }
       const videoId = String(body.videoId || "").trim();
       if (!VIDEO_ID_RE.test(videoId)) {
-        return sendJson(res, 400, { error: "ID vidéo YouTube invalide (11 caractères attendus)." });
+        return sendJson(res, 400, { error: "Ce lien YouTube ne marche pas." });
       }
       if (!ytDlpVersion) {
-        return sendJson(res, 503, { error: "yt-dlp n'est pas installé sur ce worker." });
+        return sendJson(res, 503, { error: "La récupération n'est pas disponible pour le moment." });
       }
       try {
         const info = await fetchFormats(videoId);
         return sendJson(res, 200, info);
       } catch (e) {
         log("[formats] échec", videoId, e.message);
-        return sendJson(res, 422, { error: e.message || "Formats indisponibles." });
+        return sendJson(res, 422, { error: e.message || "On n'a pas pu récupérer les infos de cette vidéo." });
       }
     }
 
@@ -539,7 +544,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 401, { error: "Clé du worker invalide." });
       }
       if (activeDownloads >= MAX_CONCURRENT) {
-        return sendJson(res, 429, { error: "Trop de téléchargements en cours, réessaie dans un moment." });
+        return sendJson(res, 429, { error: "Trop de récupérations en cours, réessaie dans un moment." });
       }
       let body;
       try {
@@ -549,10 +554,10 @@ const server = http.createServer(async (req, res) => {
       }
       const videoId = String(body.videoId || "").trim();
       if (!VIDEO_ID_RE.test(videoId)) {
-        return sendJson(res, 400, { error: "ID vidéo YouTube invalide (11 caractères attendus)." });
+        return sendJson(res, 400, { error: "Ce lien YouTube ne marche pas." });
       }
       if (!ytDlpVersion) {
-        return sendJson(res, 503, { error: "yt-dlp n'est pas installé sur ce worker." });
+        return sendJson(res, 503, { error: "La récupération n'est pas disponible pour le moment." });
       }
       activeDownloads += 1;
       log("[download] début", videoId);
@@ -562,7 +567,7 @@ const server = http.createServer(async (req, res) => {
       } catch (e) {
         activeDownloads -= 1;
         log("[download] échec", videoId, e.message);
-        return sendJson(res, 422, { error: e.message || "Téléchargement impossible." });
+        return sendJson(res, 422, { error: e.message || "On n'a pas pu récupérer cette vidéo." });
       }
       activeDownloads -= 1;
       log("[download] ok", videoId, `${(result.size / 1024 / 1024).toFixed(1)} Mo`);
@@ -581,7 +586,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    return sendJson(res, 404, { error: "Route inconnue. Utilise GET /health ou POST /download." });
+    return sendJson(res, 404, { error: "Route inconnue." });
   } catch (e) {
     console.error(e);
     if (!res.headersSent) sendJson(res, 500, { error: "Erreur interne du worker." });

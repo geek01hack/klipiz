@@ -99,7 +99,7 @@ export default function StudioPage() {
     const v = document.createElement("video");
     v.preload = "metadata";
     v.onloadedmetadata = () => setDuration(Math.round(v.duration));
-    v.onerror = () => setError("Impossible de lire ce fichier vidéo. Essaie un mp4 ou un webm.");
+    v.onerror = () => setError("Impossible de lire ce fichier vidéo. Essaie un autre fichier vidéo.");
     v.src = url;
   }
 
@@ -114,13 +114,13 @@ export default function StudioPage() {
     if (!file) return setError("Importe d'abord une vidéo.");
     if (duration > TRANSCRIPTION_MAX_SECONDS) {
       return setError(
-        `Vidéo trop longue pour une transcription dans ton navigateur (limite : 60 minutes, ta vidéo dure ${Math.round(duration / 60)} minutes). Découpe ta vidéo en parties de moins de 60 minutes, puis transcris chaque partie.`,
+        `Ta vidéo dure ${Math.round(duration / 60)} minutes : c'est trop long pour la transcription. Découpe-la en parties de moins de 60 minutes, puis transcris chaque partie.`,
       );
     }
     if (
       duration > TRANSCRIPTION_WARN_SECONDS &&
       !window.confirm(
-        `Ta vidéo dure ${Math.round(duration / 60)} minutes : la transcription Whisper dans ton navigateur peut prendre très longtemps (environ ${estimateSeconds(duration, model, /iPhone|Android/i.test(navigator.userAgent))} s estimées, ou plus sur téléphone). Continuer quand même ?`,
+        `Ta vidéo dure ${Math.round(duration / 60)} minutes : la transcription peut prendre très longtemps, surtout sur téléphone. Continuer quand même ?`,
       )
     ) {
       return;
@@ -129,15 +129,15 @@ export default function StudioPage() {
     setBusy(true);
     try {
       const est = estimateSeconds(duration, model, /iPhone|Android/i.test(navigator.userAgent));
-      setStatus(`Transcription estimée : environ ${est} s avec le modèle ${model === "tiny" ? "Tiny" : "Base"}. Le modèle se télécharge une fois (~40 Mo Tiny, ~75 Mo Base), puis reste en cache.`);
+      setStatus(`Transcription en cours, environ ${est} s. La première fois, la préparation prend un peu plus de temps.`);
       const result = await transcribeFile(file, model, (step) => setStatus(step));
       setWords(result.words);
       setTranscriptText(result.text);
-      setStatus(`Transcription terminée (${result.words.length} mots horodatés, modèle ${result.model}). Ton fichier n'a pas quitté ton navigateur.`);
+      setStatus(`Transcription terminée (${result.words.length} mots). Ton fichier n'a jamais quitté ton appareil.`);
       const plan = buildClipPlan(duration, clipCount, clipDuration as any, result.words);
       setClips(plan);
     } catch (e: any) {
-      setError(`Transcription impossible : ${e?.message || "erreur inconnue"}. Essaie le modèle Tiny, ou colle ton texte en secours.`);
+      setError("Transcription impossible. Essaie le modèle rapide, ou colle ton texte en secours.");
     } finally {
       setBusy(false);
     }
@@ -154,13 +154,13 @@ export default function StudioPage() {
     setWords(fake);
     setTranscriptText(pasteText.trim());
     setClips(buildClipPlan(duration, clipCount, clipDuration as any, fake));
-    setStatus("Texte collé utilisé comme transcription de secours. Les timecodes sont répartis sur la durée : moins précis que Whisper.");
+    setStatus("Texte utilisé comme transcription. Les sous-titres seront moins précis.");
   }
 
   function previewPlan() {
     if (!duration) return setError("Importe une vidéo ou analyse une URL YouTube d'abord.");
     setClips(buildClipPlan(duration, clipCount, clipDuration as any, words.length ? words : undefined));
-    setStatus(words.length ? "Clips calculés sur les vrais timecodes des paroles." : "Clips calculés par découpage régulier (indicatif, sans transcription).");
+    setStatus(words.length ? "Clips calculés sur les paroles." : "Clips calculés sans transcription (indicatif).");
   }
 
   // CORRIGÉ (1er déc.) : le serveur renvoie les clips avec les champs
@@ -213,9 +213,9 @@ export default function StudioPage() {
       });
       const data = await res.json();
       if (!res.ok) return setError(data.error || "Génération impossible.");
-      if (!Array.isArray(data.project?.clips)) return setError("Génération impossible : réponse du serveur incomplète.");
+      if (!Array.isArray(data.project?.clips)) return setError("Génération impossible, réessaie.");
       const converted = data.project.clips.map(toClientClip).filter((c: Clip | null): c is Clip => c !== null);
-      if (converted.length === 0) return setError("Génération impossible : le serveur a renvoyé des clips sans timecodes valides.");
+      if (converted.length === 0) return setError("Génération impossible, réessaie.");
       setClips(converted);
       setGenSummary({ cost: data.cost, balanceBefore, duration, clipCount, clipDuration });
       setStatus(`Clips générés, ${data.cost} crédits débités. Score indicatif, à vérifier sur tes vidéos.`);
@@ -255,7 +255,7 @@ export default function StudioPage() {
       setWords(ws);
       setTranscriptText(ws.map((w) => w.text).join(" "));
       setClips(buildClipPlan(data.durationSeconds || 0, clipCount, clipDuration as any, ws));
-      setStatus(`Vidéo trouvée : « ${data.title} », ${Math.round(data.durationSeconds)} s, ${data.segments.length} segments de sous-titres.`);
+      setStatus(`Vidéo trouvée : « ${data.title} », ${Math.round(data.durationSeconds)} s, avec sous-titres.`);
     } finally {
       setBusy(false);
     }
@@ -278,10 +278,10 @@ export default function StudioPage() {
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        return setError(data.error || "Téléchargement impossible.");
+        return setError(data.error || "On n'a pas pu récupérer cette vidéo. Réessaie, ou importe ton fichier.");
       }
       const blob = await res.blob();
-      if (!blob.size) return setError("Téléchargement vide : la vidéo n'a pas pu être récupérée.");
+      if (!blob.size) return setError("On n'a pas pu récupérer cette vidéo. Réessaie, ou importe ton fichier.");
       const f = new File([blob], `${yt.videoId}.mp4`, { type: "video/mp4" });
       onFile(f);
       // onFile efface les mots et les clips : on remet ceux de l'analyse
@@ -302,7 +302,7 @@ export default function StudioPage() {
       // téléchargée est chargée comme un fichier importé : l'export
       // (image + son) est alors possible.
       setTab("upload");
-      setStatus(`Vidéo téléchargée (${(blob.size / 1024 / 1024).toFixed(1)} Mo) et chargée dans l'onglet Importer : tu peux maintenant la transcrire (Whisper, gratuit, dans ton navigateur) et exporter les clips avec le son.`);
+      setStatus("Vidéo récupérée et prête. Tu peux maintenant la transcrire et exporter les clips.");
     } finally {
       setBusy(false);
       setYtDownloading(false);
@@ -419,10 +419,10 @@ export default function StudioPage() {
       };
     });
     if (!video.videoWidth || !video.videoHeight) {
-      throw new Error("Métadonnées vidéo indisponibles : impossible d'exporter ce clip.");
+      throw new Error("Impossible de préparer cette vidéo pour l'export.");
     }
     await video.play().catch(() => {
-      throw new Error("La lecture de la vidéo a été bloquée par le navigateur. Clique sur la vidéo puis réessaie l'export.");
+      throw new Error("La lecture a été bloquée. Clique sur la vidéo puis réessaie l'export.");
     });
   }
 
@@ -682,7 +682,7 @@ export default function StudioPage() {
     const clip = clips[i];
     const video = videoRef.current;
     if (!clip || !video || !fileUrl) {
-      return setError("Export disponible seulement pour une vidéo importée (fichier), pas pour une URL YouTube.");
+      return setError("Pour exporter, importe d'abord le fichier vidéo.");
     }
     setExporting(true);
     setError("");
@@ -702,8 +702,8 @@ export default function StudioPage() {
         try {
           result = await recordMp4WebCodecs(clip, video);
         } catch {
-          // Repli WebM : l'export ne doit jamais échouer pour le format.
-          fallbackNote = " (MP4 non disponible sur ce navigateur : export WebM à la place)";
+          // Repli : l'export ne doit jamais échouer pour le format.
+          fallbackNote = " Ton navigateur ne pouvait pas faire le format habituel : le clip est dans un autre format compatible.";
           format = "webm";
           result = await recordWithMediaRecorder(clip, video, "webm");
         }
@@ -716,12 +716,12 @@ export default function StudioPage() {
       a.download = `klipiz-clip-${i + 1}.${ext}`;
       a.click();
       setStatus(
-        `Clip exporté en ${format === "mp4" ? "MP4" : "WebM"} 9:16 1080×1920 (${Math.round(exportSeconds)} s, ${result.hasAudio ? "avec le son de la vidéo" : "sans son — la vidéo source n'a pas de piste audio"}, avec sous-titres incrustés mot à mot${isFree ? ", filigrane Klipiz (compte gratuit)" : ""})${fallbackNote}.`,
+        `Clip exporté (${Math.round(exportSeconds)} s, ${result.hasAudio ? "avec le son" : "sans son — ta vidéo n'a pas de son"}, avec sous-titres${isFree ? ", filigrane Klipiz (compte gratuit)" : ""})${fallbackNote}.`,
       );
       // Analytics (Vercel, sans cookie) : compter les exports.
       track("export", { clipSeconds: Math.round(exportSeconds), format });
     } catch (e: any) {
-      setError(`Export impossible : ${e?.message || "erreur inconnue"}.`);
+      setError("Export impossible. Réessaie, ou essaie avec une autre vidéo.");
     } finally {
       setExporting(false);
     }
@@ -765,9 +765,9 @@ export default function StudioPage() {
         <p className="mt-1">
           Récupérer le titre, la durée et les sous-titres déjà présents, gratuitement.{" "}
           {workerConfigured
-            ? "Tu peux aussi télécharger la vidéo (worker yt-dlp, 720p max) pour la transcrire et exporter les clips, comme un fichier importé."
-            : "Le téléchargement direct n'est pas configuré pour l'instant : télécharge ta propre vidéo depuis YouTube Studio, puis importe-la ici."}{" "}
-          Télécharger une vidéo dépend de ses droits et des conditions YouTube : le chemin propre reste tes propres vidéos.
+            ? "Tu peux aussi récupérer la vidéo ici pour la transcrire et exporter les clips, comme un fichier importé."
+            : "La récupération directe n'est pas disponible pour l'instant : télécharge ta propre vidéo depuis YouTube Studio, puis importe-la ici."}{" "}
+          Récupérer une vidéo dépend de ses droits et des conditions YouTube : le plus sûr reste tes propres vidéos.
         </p>
       </div>
 
@@ -779,7 +779,7 @@ export default function StudioPage() {
       {tab === "upload" ? (
         <div className="mt-4 rounded-[14px] border border-border bg-surface p-5">
           <label className="block text-sm font-semibold">
-            Vidéo (mp4, webm, mov…)
+            Vidéo
             <input className="mt-2 block w-full" type="file" accept="video/*" onChange={(e) => onFile(e.target.files?.[0])} />
           </label>
           {file && <p className="mt-2 text-sm">{file.name} — durée : {duration} s</p>}
@@ -797,18 +797,18 @@ export default function StudioPage() {
           {yt && <p className="mt-2 rounded-lg border border-accent px-4 py-3 text-sm">« {yt.title} » — {Math.round(yt.durationSeconds)} s — sous-titres : oui.</p>}
           {yt && workerConfigured && (
             <button onClick={downloadYoutube} disabled={busy} className="mt-3 rounded-full bg-accent px-5 py-2.5 font-bold text-accentText disabled:opacity-50">
-              {ytDownloading ? "Téléchargement en cours…" : ytDownloaded ? "Vidéo téléchargée — retélécharger" : "Télécharger la vidéo (pour exporter les clips)"}
+              {ytDownloading ? "Récupération en cours…" : ytDownloaded ? "Vidéo récupérée — récupérer à nouveau" : "Récupérer la vidéo (pour exporter les clips)"}
             </button>
           )}
           {yt && workerConfigured && (
-            <p className="mt-2 text-xs text-dim">Téléchargement via le worker yt-dlp (720p max, 2 h max, 500 Mo max). Le fichier est ensuite transcrit dans ton navigateur, comme un fichier importé.</p>
+            <p className="mt-2 text-xs text-dim">On récupère ta vidéo, puis elle est transcrite ici, comme un fichier importé.</p>
           )}
-          {ytDownloading && <p className="mt-2 text-sm text-dim">Téléchargement en cours : ça peut prendre quelques minutes selon la durée de la vidéo. Ne ferme pas la page.</p>}
-          {/anti-robot|cookies/i.test(error) && (
+          {ytDownloading && <p className="mt-2 text-sm text-dim">Récupération en cours : ça peut prendre quelques minutes. Ne ferme pas la page.</p>}
+          {/récupérer cette vidéo/i.test(error) && (
             <div className="mt-3 rounded-[14px] border border-coral bg-surface2 p-4 text-sm">
-              <p className="font-bold">YouTube bloque le téléchargement sur ce serveur — voici le chemin qui marche</p>
+              <p className="font-bold">On n&apos;a pas pu récupérer cette vidéo — voici le chemin qui marche</p>
               <p className="mt-1 text-dim">
-                YouTube demande une vérification anti-robot aux serveurs de téléchargement : même en réessayant,
+                YouTube bloque parfois la récupération : même en réessayant,
                 ça peut rester bloqué. La solution fiable, c&apos;est ta propre vidéo, depuis YouTube Studio :
               </p>
               <ol className="mt-2 list-decimal space-y-1 pl-5 text-dim">
@@ -818,7 +818,7 @@ export default function StudioPage() {
                 <li>Reviens ici, onglet <strong className="text-text">Importer un fichier</strong>, et importe le fichier téléchargé.</li>
               </ol>
               <button onClick={downloadYoutube} disabled={busy} className="mt-3 rounded-full border border-border px-4 py-2 text-sm font-semibold disabled:opacity-50">
-                Réessayer quand même le téléchargement
+                Réessayer quand même
               </button>
             </div>
           )}
@@ -827,16 +827,16 @@ export default function StudioPage() {
 
       <div className="mt-6 grid gap-4 md:grid-cols-2">
         <div className="rounded-[14px] border border-border bg-surface p-5">
-          <h2 className="font-display font-bold">Transcription gratuite (Whisper, dans ton navigateur)</h2>
+          <h2 className="font-display font-bold">Transcription gratuite</h2>
           <p className="mt-1 text-sm text-dim">
-            Ton fichier ne part pas sur un serveur. Modèle :{" "}
+            Ton fichier ne part pas sur un serveur. Qualité :{" "}
             <select className="rounded-lg border border-border bg-surface2 px-2 py-1 text-sm" value={model} onChange={(e) => setModel(e.target.value as any)}>
-              <option value="tiny">Tiny (~40 Mo, plus rapide)</option>
-              <option value="base">Base (~75 Mo, plus précis, recommandé)</option>
+              <option value="tiny">Rapide</option>
+              <option value="base">Précis (recommandé)</option>
             </select>
           </p>
           <p className="mt-1 text-xs text-dim">
-            Transcription dans ton navigateur : au-delà de 30 minutes, un avertissement s&apos;affiche avant de lancer ; au-delà de 60 minutes, la transcription est refusée — découpe ta vidéo d&apos;abord.
+            Au-delà de 30 minutes, ça peut être très long ; au-delà de 60 minutes, découpe ta vidéo d&apos;abord.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button onClick={transcribe} disabled={busy || !file} className="rounded-full bg-accent px-4 py-2 text-sm font-bold text-accentText disabled:opacity-50">
@@ -845,7 +845,7 @@ export default function StudioPage() {
             <button onClick={previewPlan} className="rounded-full border border-border px-4 py-2 text-sm font-semibold">Aperçu des clips sans transcription</button>
           </div>
           <label className="mt-4 block text-sm font-semibold">
-            Ou colle ton texte (secours)
+            Ou colle ton texte
             <textarea className="mt-1 w-full rounded-lg border border-border bg-surface2 px-3 py-2.5 text-sm" rows={3} value={pasteText} onChange={(e) => setPasteText(e.target.value)} placeholder="Colle ici le texte de ta vidéo…" />
           </label>
           <button onClick={usePastedText} className="mt-2 rounded-full border border-border px-4 py-2 text-sm font-semibold">Utiliser ce texte</button>
@@ -876,7 +876,7 @@ export default function StudioPage() {
             <p>Durée de la vidéo : {duration} s — Coût : {cost} crédits (33 crédits = 1 minute)</p>
             {duration > 0 && clipCount > maxClipsFor(duration) && (
               <p className="mt-1 font-semibold text-coral">
-                Trop de clips pour une vidéo de {duration} s : maximum {maxClipsFor(duration)} clips distincts. Réduis le nombre de clips, sinon la génération sera refusée.
+                Trop de clips pour une vidéo de {duration} s : maximum {maxClipsFor(duration)} clips. Choisis-en moins.
               </p>
             )}
             {genSummary && genSummary.duration === duration && genSummary.clipCount === clipCount && genSummary.clipDuration === clipDuration ? (
@@ -909,7 +909,7 @@ export default function StudioPage() {
                       ? `${Math.round(c.start)} s → ${Math.round(c.end)} s`
                       : "Plage indisponible — régénère les clips."}
                   </p>
-                  <span className="mt-2 inline-flex rounded-full bg-coral px-2.5 py-1 text-xs font-bold text-white">★ {c.score}/100 viralité indicative (démo)</span>
+                  <span className="mt-2 inline-flex rounded-full bg-coral px-2.5 py-1 text-xs font-bold text-white">★ {c.score}/100 — score indicatif</span>
                 </button>
               ))}
             </div>
@@ -929,13 +929,13 @@ export default function StudioPage() {
                   <textarea className="mt-1 w-full rounded-lg border border-border bg-surface2 px-3 py-2.5 text-sm" rows={3} value={current.caption || current.title} onChange={(e) => updateCaption(selected, e.target.value)} />
                 </label>
                 <button onClick={() => exportClip(selected)} disabled={exporting || !fileUrl} className="mt-3 w-full rounded-full bg-text px-4 py-2.5 font-bold text-bg disabled:opacity-40">
-                  {exporting ? "Export…" : "Exporter ce clip en MP4 1080p"}
+                  {exporting ? "Export…" : "Exporter ce clip"}
                 </button>
                 <p className="mt-2 text-xs text-dim">
-                  Export MP4 9:16 1080×1920, clip entier, avec le son de la vidéo source quand elle en a une. Sous-titres mot à mot quand la transcription Whisper est disponible ; pour une vidéo YouTube, les sous-titres suivent les segments de sous-titres YouTube, affichés segment par segment
-                  {me?.plan === "free" ? ", avec filigrane « Klipiz » (compte gratuit — passe à un plan payant pour l'enlever)" : ", sans filigrane"}. Sur les navigateurs qui ne savent pas faire du MP4, l&apos;export se fait en WebM 9:16 (même qualité d&apos;image, à convertir en MP4 si ton application l&apos;exige).
+                  Tu reçois un clip vertical, entier, avec le son et les sous-titres. Pour une vidéo YouTube, les sous-titres suivent ceux de YouTube, phrase par phrase
+                  {me?.plan === "free" ? ", avec filigrane « Klipiz » (compte gratuit — passe à un plan payant pour l'enlever)" : ", sans filigrane"}.
                 </p>
-                {!fileUrl && <p className="mt-2 text-xs text-dim">Export indisponible pour une URL YouTube : importe le fichier vidéo.</p>}
+                {!fileUrl && <p className="mt-2 text-xs text-dim">Pour exporter ce clip, importe le fichier vidéo.</p>}
               </div>
             )}
           </div>

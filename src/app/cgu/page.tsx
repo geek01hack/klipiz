@@ -18,7 +18,7 @@ export default function CguPage() {
       <p className="mt-2 text-sm text-dim">
         Klipiz découpe une longue vidéo en clips verticaux 9:16 sous-titrés en français, pour
         créateurs et formateurs. Tu choisis de 1 à 10 clips par vidéo, et leur durée. La
-        transcription se fait gratuitement dans ton navigateur (Whisper) ; l&apos;analyse YouTube
+        transcription se fait gratuitement ; l&apos;analyse YouTube
         utilise les sous-titres déjà présents sur la vidéo. La sélection des meilleurs moments et
         le score de viralité sont indicatifs, pas une promesse de vues.
       </p>
@@ -62,12 +62,11 @@ export default function CguPage() {
 
       <h2 className="mt-8 font-display text-xl font-bold">5. Tes vidéos et tes clips</h2>
       <p className="mt-2 text-sm text-dim">
-        Ton fichier vidéo n&apos;est jamais envoyé sur un serveur pour la transcription : elle se
-        fait dans ton navigateur. Les clips générés sont conservés 7 jours dans ton compte, puis
+        Ton fichier vidéo n&apos;est jamais envoyé sur un serveur pour la transcription. Les clips générés sont conservés 7 jours dans ton compte, puis
         supprimés automatiquement : exporte tes clips avant ce délai. Tu restes responsable de
         tes vidéos : n&apos;importe que des vidéos dont tu as les droits, et respecte les
-        conditions YouTube si tu utilises une URL YouTube. Les clips sont exportés en MP4
-        9:16 1080×1920 (WebM sur les navigateurs qui ne savent pas faire du MP4). Les comptes gratuits exportent avec
+        conditions YouTube si tu utilises une URL YouTube. Les clips sont exportés en vidéo
+        verticale 9:16, avec le son et les sous-titres. Les comptes gratuits exportent avec
         un filigrane discret « Klipiz » ; les plans payants exportent sans filigrane.
       </p>
 

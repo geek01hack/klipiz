@@ -11,10 +11,10 @@ export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Connecte-toi d'abord." }, { status: 401 });
   if (!saspayConfigured()) {
+    console.error("[saspay/checkout] paiement non configuré (voir src/lib/saspay.ts).");
     return NextResponse.json(
       {
-        error:
-          "Paiement SasPay non configuré. Voir src/lib/saspay.ts et .env.example : créez un compte sur saspay.me, renseignez SASPAY_SECRET_KEY (sk_test_... en sandbox) et SASPAY_WEBHOOK_SECRET.",
+        error: "Le paiement n'est pas disponible pour le moment. Contacte-nous.",
       },
       { status: 501 },
     );
@@ -39,6 +39,7 @@ export async function POST(req: Request) {
     });
     return NextResponse.json({ ...result, environment: saspayEnvironment() });
   } catch (e: any) {
-    return NextResponse.json({ error: e?.message || "Checkout impossible." }, { status: 500 });
+    console.error("[saspay/checkout] échec :", e?.message || e);
+    return NextResponse.json({ error: "Paiement indisponible pour le moment." }, { status: 500 });
   }
 }

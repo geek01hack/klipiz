@@ -74,7 +74,7 @@ export async function POST(req: Request) {
   }
   if (rateLimited(user.id)) {
     return NextResponse.json(
-      { error: "Trop d'analyses YouTube : limite de 10 par heure atteinte. Réessaie dans une heure." },
+      { error: "Tu as fait beaucoup d'analyses : attends une heure avant de réessayer." },
       { status: 429 },
     );
   }
@@ -82,31 +82,19 @@ export async function POST(req: Request) {
     const { url } = await req.json();
     const videoId = extractVideoId(String(url || ""));
     if (!videoId) {
-      return NextResponse.json({ error: "URL YouTube invalide : collez un lien watch, youtu.be ou Shorts." }, { status: 400 });
+      return NextResponse.json({ error: "Ce lien YouTube ne marche pas. Colle le lien d'une vidéo YouTube." }, { status: 400 });
     }
     const apiUrl = `https://youtubegpt.ai/api/transcript?v=${videoId}&format=json&lang=fr`;
     const outcome = await fetchTranscript(apiUrl);
     if (outcome.kind === "no-captions") {
       return NextResponse.json(
-        { error: "Cette vidéo n'a pas de sous-titres YouTube. Klipiz ne peut pas inventer de transcription : télécharge ta propre vidéo depuis YouTube Studio, puis importe-la pour une transcription Whisper gratuite dans ton navigateur." },
+        { error: "Cette vidéo n'a pas de sous-titres YouTube. Télécharge ta propre vidéo depuis YouTube Studio, puis importe-la ici pour une transcription gratuite." },
         { status: 404 },
       );
     }
     if (outcome.kind === "unavailable") {
-      if (outcome.reason === "timeout") {
-        return NextResponse.json(
-          { error: "Le service d'analyse YouTube ne répond pas (délai dépassé, 2 tentatives). Réessaie dans quelques minutes." },
-          { status: 504 },
-        );
-      }
-      if (outcome.reason === "http") {
-        return NextResponse.json(
-          { error: `Le service d'analyse YouTube est indisponible pour le moment (erreur ${outcome.status ?? "?"}, 2 tentatives). Réessaie dans quelques minutes.` },
-          { status: 502 },
-        );
-      }
       return NextResponse.json(
-        { error: "L'analyse YouTube n'a pas pu joindre le service d'analyse (réseau, 2 tentatives). Vérifie ta connexion et réessaie." },
+        { error: "L'analyse YouTube ne répond pas pour le moment. Réessaie dans quelques minutes." },
         { status: 502 },
       );
     }
@@ -121,7 +109,7 @@ export async function POST(req: Request) {
       }));
     if (clean.length === 0) {
       return NextResponse.json(
-        { error: "Cette vidéo n'a pas de sous-titres utilisables. Rien n'a été inventé." },
+        { error: "Cette vidéo n'a pas de sous-titres utilisables. Essaie avec une autre vidéo." },
         { status: 404 },
       );
     }
@@ -135,6 +123,6 @@ export async function POST(req: Request) {
     });
   } catch (e) {
     console.error(e);
-    return NextResponse.json({ error: "L'analyse YouTube a échoué (réseau ou délai). Réessaie." }, { status: 500 });
+    return NextResponse.json({ error: "L'analyse YouTube a échoué. Réessaie." }, { status: 500 });
   }
 }

@@ -82,11 +82,11 @@ export async function transcribeFile(
   model: "tiny" | "base",
   onProgress?: (step: string, progress: number) => void,
 ): Promise<TranscriptionResult> {
-  onProgress?.("Téléchargement du modèle Whisper (une seule fois, puis en cache)…", 0.05);
+  onProgress?.("Préparation de la transcription (une seule fois)…", 0.05);
   const pipe = await getPipeline(model);
-  onProgress?.("Décodage de l'audio dans ton navigateur…", 0.15);
-  const audio = await decodeTo16k(file, (p) => onProgress?.("Décodage de l'audio…", p * 0.3));
-  onProgress?.("Transcription en français, dans ton navigateur…", 0.4);
+  onProgress?.("Préparation de l'audio…", 0.15);
+  const audio = await decodeTo16k(file, (p) => onProgress?.("Préparation de l'audio…", p * 0.3));
+  onProgress?.("Transcription en français…", 0.4);
   const out = await pipe(audio, {
     language: "french",
     task: "transcribe",

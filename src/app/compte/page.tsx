@@ -162,12 +162,8 @@ export default function ComptePage() {
           </p>
         )}
         <p className="mt-2 text-xs text-dim">
-          Paiement SasPay (Mobile Money / carte, voir src/lib/saspay.ts).
-          {demoMode ? (
-            <> Les paiements SasPay sont en mode DEMO_MODE=true (paiement de test, sans argent réel) : en développement seulement, les boutons ci-dessous créditent le compte sans paiement, pour tester.</>
-          ) : (
-            <> En production, l&apos;activation se fait après vérification du paiement côté serveur. Aucun crédit sans paiement vérifié.</>
-          )}
+          Paiement par Mobile Money ou par carte. Ton plan s&apos;active dès que ton paiement est confirmé.
+          {demoMode ? " Mode test : aucun paiement réel." : ""}
         </p>
       </div>
 

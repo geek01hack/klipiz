@@ -18,7 +18,7 @@ export async function POST(req: Request) {
     return NextResponse.json(
       {
         error:
-          "Téléchargement YouTube non configuré : le worker yt-dlp n'est pas branché. Télécharge ta propre vidéo depuis YouTube Studio, puis importe-la ici.",
+          "La récupération directe n'est pas disponible pour l'instant. Télécharge ta propre vidéo depuis YouTube Studio, puis importe-la ici.",
       },
       { status: 501 },
     );
@@ -38,7 +38,7 @@ export async function POST(req: Request) {
       ? body.videoId.trim()
       : extractVideoId(String(body.url || ""));
   if (!videoId) {
-    return NextResponse.json({ error: "URL YouTube invalide : collez un lien watch, youtu.be ou Shorts." }, { status: 400 });
+    return NextResponse.json({ error: "Ce lien YouTube ne marche pas. Colle le lien d'une vidéo YouTube." }, { status: 400 });
   }
   try {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -52,12 +52,26 @@ export async function POST(req: Request) {
       signal: AbortSignal.timeout(300000), // 5 min max, comme côté worker
     });
     if (!res.ok || !res.body) {
-      let message = "Téléchargement impossible : le worker n'a pas répondu.";
+      // Le détail brut du worker ne remonte jamais à l'écran : on le
+      // journalise côté serveur et on renvoie un message simple, qui
+      // dit ce qui s'est passé et quoi faire ensuite.
+      let raw = "";
       try {
         const data = await res.json();
-        if (data?.error) message = String(data.error);
+        if (data?.error) raw = String(data.error);
       } catch {
         // Le worker n'a pas renvoyé de JSON : on garde le message générique.
+      }
+      if (raw) console.error("[youtube/download] échec worker :", raw);
+      let message = "On n'a pas pu récupérer cette vidéo. Essaie avec une autre, ou importe ton fichier depuis YouTube Studio.";
+      if (/trop lourde/i.test(raw)) {
+        message = "Cette vidéo est trop lourde pour être récupérée ici. Découpe-la en parties plus courtes.";
+      } else if (/trop longue/i.test(raw)) {
+        message = "Cette vidéo est trop longue pour être récupérée ici. Découpe-la en parties plus courtes.";
+      } else if (/bloque|vérification|cookies/i.test(raw)) {
+        message = "On n'a pas pu récupérer cette vidéo : YouTube bloque le téléchargement. Essaie avec une autre vidéo, ou importe ton fichier depuis YouTube Studio.";
+      } else if (/trop de temps|trop long/i.test(raw)) {
+        message = "La récupération a pris trop de temps. Réessaie avec une vidéo plus courte.";
       }
       return NextResponse.json({ error: message }, { status: res.status || 502 });
     }
@@ -71,7 +85,7 @@ export async function POST(req: Request) {
   } catch (e) {
     console.error(e);
     return NextResponse.json(
-      { error: "Le worker de téléchargement n'a pas répondu. Réessaie dans un moment." },
+      { error: "La récupération n'a pas répondu. Réessaie dans un moment." },
       { status: 502 },
     );
   }

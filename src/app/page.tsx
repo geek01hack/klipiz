@@ -58,21 +58,21 @@ const STEPS = [
   {
     n: "2",
     title: "Tu choisis",
-    text: "Le nombre de clips, de 1 à 10, et leur durée. La transcription se fait gratuitement dans ton navigateur.",
+    text: "Le nombre de clips, de 1 à 10, et leur durée. La transcription est gratuite.",
   },
   {
     n: "3",
     title: "Tu exportes",
-    text: "Des clips MP4 9:16 en 1080p, sous-titrés mot à mot, à télécharger et à publier.",
+    text: "Des clips verticaux 9:16, sous-titrés mot à mot, à télécharger et à publier.",
   },
 ];
 
 const FEATURES = [
-  "Découpe en clips verticaux 9:16 en 1080p, prêts pour TikTok, Reels et Shorts.",
+  "Découpe en clips verticaux 9:16, prêts pour TikTok, Reels et Shorts.",
   "Sous-titres animés mot à mot, en français, modifiables.",
-  "Transcription gratuite dans le navigateur, sans API payante.",
+  "Transcription gratuite, sans rien payer en plus.",
   "Analyse YouTube gratuite, à partir des sous-titres déjà présents.",
-  "Téléchargement YouTube possible depuis le studio, pour transcrire et exporter (720p max).",
+  "Récupération de ta vidéo YouTube possible depuis le studio, pour transcrire et exporter.",
   "Coût affiché avant chaque génération : 33 crédits = 1 minute.",
   "Prix en FCFA, par Mobile Money, avec l'euro en petit en dessous.",
 ];
@@ -118,7 +118,7 @@ export default function Home() {
           <ul className="mt-6 space-y-1 text-sm font-semibold">
             <li>✓ En FCFA, par Mobile Money.</li>
             <li>✓ 10 minutes gratuites, sans carte.</li>
-            <li>✓ Transcription gratuite dans ton navigateur, en test.</li>
+            <li>✓ Transcription gratuite, en test.</li>
           </ul>
         </div>
         <div className="flex flex-col items-center">
