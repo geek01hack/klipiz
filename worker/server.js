@@ -137,15 +137,35 @@ function sleep(ms) {
 
 // Stratégie multi-clients, façon savefrom.net : YouTube sert la vidéo
 // différemment selon le « player client » demandé (web, application
-// Android, iOS, TV…). Sur une IP de serveur, le client web est presque
-// toujours bloqué par l'anti-robot, mais un autre client passe parfois :
-// on les essaie donc successivement et on garde le premier qui réussit.
-// Vérifié le 2 déc. 2026 depuis une IP de centre de données, sans
-// cookies : web, android, ios et tv sont TOUS bloqués la plupart du
-// temps — le multi-clients augmente les chances, ce n'est pas une
-// garantie. Sans cookies, le téléchargement reste fragile : le vrai
-// repli est l'import du fichier depuis YouTube Studio.
-const PLAYER_CLIENTS = ["web", "android", "ios", "tv", "web_embedded", "mweb"];
+// Android, iOS, TV…). Deux problèmes distincts, trouvés sur GitHub
+// (yt-dlp-rescue, Brainicism/bgutil-ytdlp-pot-provider) et vérifiés
+// en local le 2 déc. 2026 :
+// 1) SABR (depuis 2024) : le client web ne sert plus que du 360p.
+//    Les clients TV / web intégré contournent SABR et exposent la
+//    liste complète des formats (240p à 2160p, vidéo et audio séparés).
+// 2) Anti-robot : sur une IP de serveur, le client web est presque
+//    toujours bloqué ; un autre client passe parfois.
+// On essaie donc des COMBINAISONS de clients (yt-dlp fusionne les
+// listes de formats des clients d'une même tentative) et on garde le
+// premier succès. La première tentative (tv,web_embedded) expose le
+// 720p séparé (format 136, mp4) + audio 140, fusionnés par ffmpeg.
+// Vérifié le 2 déc. 2026, sans cookies, IP de centre de données :
+// Rick Astley téléchargé en 1280×720 + AAC, 21 Mo, en 16 s.
+// Sans cookies, le téléchargement reste fragile : le vrai repli est
+// l'import du fichier depuis YouTube Studio.
+// Les jetons PO (bgutil-ytdlp-pot-provider) n'ont PAS été ajoutés :
+// ils demandent un deuxième service Node + build natif canvas, et
+// les clients TV suffisent pour l'instant — à réévaluer si YouTube
+// bloque aussi les clients TV.
+const PLAYER_CLIENTS = [
+  { clients: "tv,web_embedded", skip: "webpage" },
+  { clients: "android_vr,tv_downgraded", skip: "webpage" },
+  { clients: "web,android_vr,tv_downgraded", skip: "webpage" },
+  { clients: "android", skip: "" },
+  { clients: "ios", skip: "" },
+  { clients: "mweb", skip: "" },
+  { clients: "web", skip: "" },
+];
 const ATTEMPT_TIMEOUT_MS = 90 * 1000; // max par tentative (client)
 const ATTEMPT_DELAY_MS = 2000; // pause entre deux clients, pour ne pas marteler YouTube
 
@@ -177,8 +197,9 @@ function classifyYtDlpError(stderrText, killed) {
   return { kind: "fatal", message: "Vidéo introuvable, privée ou non téléchargeable. Vérifie l'URL et les droits de la vidéo." };
 }
 
-/** Une tentative de téléchargement avec UN client YouTube précis. */
-function downloadOnce(videoId, client, tmpFile, timeoutMs) {
+/** Une tentative de téléchargement avec UNE combinaison de clients
+ * YouTube précis (ex. "tv,web_embedded"). */
+function downloadOnce(videoId, attempt, tmpFile, timeoutMs) {
   return new Promise((resolve, reject) => {
     const url = `https://www.youtube.com/watch?v=${videoId}`;
     const args = [
@@ -189,7 +210,10 @@ function downloadOnce(videoId, client, tmpFile, timeoutMs) {
       // configurés, yt-dlp les envoie et YouTube bloque moins souvent.
       ...(cookiesConfigured ? ["--cookies", cookiesPath] : []),
       "--extractor-args",
-      `youtube:player_client=${client}`,
+      `youtube:player_client=${attempt.clients}`,
+      // player_skip=webpage : contourne SABR (le web ne sert que 360p)
+      // en demandant les formats aux clients TV / web intégré.
+      ...(attempt.skip ? ["--extractor-args", `youtube:player_skip=${attempt.skip}`] : []),
       // Reprises en cas d'erreur réseau passagère (pas du blocage anti-robot).
       "--retries",
       "2",
@@ -252,7 +276,7 @@ function downloadOnce(videoId, client, tmpFile, timeoutMs) {
         stderrText += d.toString();
       });
       child.on("close", () => {
-        if (stderrText.trim()) log("[yt-dlp]", videoId, client, stderrText.trim().slice(0, 500));
+        if (stderrText.trim()) log("[yt-dlp]", videoId, attempt.clients, stderrText.trim().slice(0, 500));
       });
     }
   });
@@ -272,20 +296,20 @@ async function downloadVideo(videoId) {
   );
   let lastError = null;
   for (let i = 0; i < PLAYER_CLIENTS.length; i += 1) {
-    const client = PLAYER_CLIENTS[i];
+    const attempt = PLAYER_CLIENTS[i];
     const remaining = DOWNLOAD_TIMEOUT_MS - (Date.now() - startedAt);
     if (remaining <= 0) {
       fs.unlink(tmpFile, () => undefined);
       throw new Error("Téléchargement trop long (plus de 5 minutes) : vidéo trop lourde ou connexion trop lente.");
     }
     if (i > 0) {
-      log("[yt-dlp]", videoId, `client ${client} : nouvel essai (après ${PLAYER_CLIENTS[i - 1]})`);
+      log("[yt-dlp]", videoId, `clients ${attempt.clients} : nouvel essai (après ${PLAYER_CLIENTS[i - 1].clients})`);
       await sleep(ATTEMPT_DELAY_MS);
     } else {
-      log("[yt-dlp]", videoId, `téléchargement, client ${client}`);
+      log("[yt-dlp]", videoId, `téléchargement, clients ${attempt.clients}`);
     }
     try {
-      return await downloadOnce(videoId, client, tmpFile, Math.min(ATTEMPT_TIMEOUT_MS, remaining));
+      return await downloadOnce(videoId, attempt, tmpFile, Math.min(ATTEMPT_TIMEOUT_MS, remaining));
     } catch (e) {
       lastError = e;
       // Blocage anti-robot (ou tentative trop lente, ou réponse YouTube
@@ -308,12 +332,12 @@ async function downloadVideo(videoId) {
 
 /** Renvoie les infos d'une vidéo (titre, durée, formats ≤ 720p) sans la
  * télécharger. Même stratégie multi-clients que le téléchargement, mais
- * limitée aux 3 premiers clients pour rester rapide. */
+ * limitée aux 3 premières combinaisons pour rester rapide. */
 async function fetchFormats(videoId) {
   const url = `https://www.youtube.com/watch?v=${videoId}`;
-  const clients = PLAYER_CLIENTS.slice(0, 3);
+  const attempts = PLAYER_CLIENTS.slice(0, 3);
   let lastAntibot = false;
-  for (const client of clients) {
+  for (const attempt of attempts) {
     const result = await new Promise((resolve) => {
       const args = [
         "--no-playlist",
@@ -321,7 +345,8 @@ async function fetchFormats(videoId) {
         "--no-progress",
         ...(cookiesConfigured ? ["--cookies", cookiesPath] : []),
         "--extractor-args",
-        `youtube:player_client=${client}`,
+        `youtube:player_client=${attempt.clients}`,
+        ...(attempt.skip ? ["--extractor-args", `youtube:player_skip=${attempt.skip}`] : []),
         "--socket-timeout",
         "30",
         "-J",
@@ -369,7 +394,7 @@ async function fetchFormats(videoId) {
     }
     if (result.error && (result.error.kind === "antibot" || result.error.kind === "retry")) {
       lastAntibot = true;
-      log("[yt-dlp]", videoId, `formats : blocage sur le client ${client}, essai suivant`);
+      log("[yt-dlp]", videoId, `formats : blocage sur les clients ${attempt.clients}, essai suivant`);
       continue;
     }
     throw new Error((result.error && result.error.message) || "Vidéo introuvable ou non disponible.");
@@ -391,8 +416,10 @@ const server = http.createServer(async (req, res) => {
         activeDownloads,
         // Booléen seulement : aucun contenu de cookie n'est exposé.
         cookiesConfigured,
-        // Clients YouTube essayés successivement (façon savefrom).
-        playerClients: PLAYER_CLIENTS,
+        // Combinaisons de clients YouTube essayées successivement
+        // (façon savefrom) ; la première (tv,web_embedded) contourne
+        // SABR et expose le 720p séparé, fusionné avec ffmpeg.
+        playerClients: PLAYER_CLIENTS.map((a) => a.clients),
       });
     }
 

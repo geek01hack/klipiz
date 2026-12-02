@@ -38,49 +38,52 @@ shell : yt-dlp est lancé avec `execFile` (arguments, pas de shell).
 ## Stratégie multi-clients (façon savefrom.net)
 
 YouTube sert la vidéo différemment selon le « player client » demandé
-(web, application Android, iOS, TV…). Sur une IP de serveur, le client
-web est presque toujours bloqué par l'anti-robot, mais un autre client
-passe parfois : le worker les essaie donc successivement, dans l'ordre
-`web, android, ios, tv, web_embedded, mweb`, avec 2 s de pause entre
-deux essais, et garde le premier qui réussit. Une tentative est limitée
+(web, application Android, iOS, TV…). Deux problèmes distincts
+(trouvés sur GitHub : CRtheHills/yt-dlp-rescue, Brainicism/bgutil-ytdlp-pot-provider) :
+- **SABR (depuis 2024)** : le client web ne sert plus que du 360p.
+  Les clients TV / web intégré contournent SABR et exposent la liste
+  complète des formats, vidéo et audio séparés (240p à 2160p).
+- **Anti-robot** : sur une IP de serveur, le client web est presque
+  toujours bloqué ; un autre client passe parfois.
+Le worker essaie donc successivement des COMBINAISONS de clients,
+dans l'ordre `tv,web_embedded` (avec `player_skip=webpage`, qui
+contourne SABR), `android_vr,tv_downgraded`, `web,android_vr,tv_downgraded`,
+puis `android`, `ios`, `mweb`, `web`, avec 2 s de pause entre deux
+essais, et garde le premier qui réussit. Une tentative est limitée
 à 90 s ; la durée totale d'un téléchargement reste plafonnée à 5 min.
 Seuls les blocages (anti-robot, page à recharger, format indisponible,
 « No video formats found », erreur d'extracteur, 429) déclenchent
-l'essai du client suivant ; une vidéo privée, trop longue ou trop
-lourde arrête tout de suite.
+l'essai suivant ; une vidéo privée, trop longue ou trop lourde arrête
+tout de suite. Le format demandé est vidéo 720p max + audio séparés,
+fusionnés en mp4 par ffmpeg (`bv*[height<=720][ext=mp4]+ba[ext=m4a]`).
 
 **Résultats mesurés le 2 déc. 2026, en local, sans cookies, depuis une
 IP de centre de données (yt-dlp 2026.11.23) :**
-- « Rick Astley - Never Gonna Give You Up » (213 s) : **réussi** —
-  client web bloqué (« Requested format is not available »), client
-  android OK en ~13 s, 11,3 Mo, mp4 640×360 h264+aac.
-- « Me at the zoo » (19 s) : **réussi** au 2e test — client web bloqué
-  (« The page needs to be reloaded »), client android OK, 0,6 Mo,
-  320×240. Au 1er test, le client android avait répondu « No video
-  formats found » (réponse YouTube incomplète, transitoire) : ce cas
-  est maintenant traité comme un blocage, donc comme un nouvel essai.
-- « Adresse aux Français » (221 s) : **réussi** — web bloqué, android
-  OK, 9,0 Mo.
-- `/formats` sur les mêmes vidéos : titre, durée et formats renvoyés
-  (via le client android quand le web est bloqué).
-- **Limite honnête :** quand c'est le client android qui passe, il
-  n'expose souvent qu'un seul format combiné (360p pour Rick Astley,
-  240p pour « Me at the zoo ») — le fichier est donc en 360p max dans
-  ce cas, pas en 720p, même si la vidéo existe en 720p sur YouTube. Le
-  720p ne revient que si un client qui l'expose (web, ios, tv) passe.
-  Sans cookies, le téléchargement reste fragile : 3 vidéos sur 3 ont
-  fini par passer ce jour-là, mais YouTube peut rebloquer demain, et le
-  vrai repli reste l'import du fichier depuis YouTube Studio.
+- « Rick Astley - Never Gonna Give You Up » (213 s) : **réussi en
+  1280×720 + AAC, 21 Mo, en 16 s** — première tentative
+  (`tv,web_embedded`), formats séparés 720p (f398) + audio 140,
+  fusionnés par ffmpeg. Avant : 640×360, 11,3 Mo via android.
+- « Me at the zoo » (19 s) : **réussi** — 320×240, 0,6 Mo : c'est la
+  qualité max de cette vidéo de 2005, pas une limite du worker.
+- `/formats` sur Rick Astley : formats 144p, 240p, 360p, 480p, 720p
+  exposés (avant : 360p max via android).
+- **Limite honnête :** sans cookies, le téléchargement reste fragile :
+  YouTube peut rebloquer demain, et le vrai repli reste l'import du
+  fichier depuis YouTube Studio. Les jetons PO
+  (bgutil-ytdlp-pot-provider) n'ont pas été ajoutés : ils demandent
+  un deuxième service Node + build natif canvas, et les clients TV
+  suffisent pour l'instant — à réévaluer si YouTube bloque aussi les
+  clients TV.
 
 ## Cookies YouTube (optionnel, anti-robot)
 
 YouTube bloque parfois les téléchargements depuis l'IP d'un serveur
 (« Sign in to confirm you're not a bot ») : ça a marché un matin, puis
 bloqué l'après-midi, sur le même serveur. Depuis le 2 déc. 2026, le
-worker essaie successivement les clients `web, android, ios, tv,
-web_embedded, mweb` quand un client est bloqué (voir « Stratégie
-multi-clients » ci-dessus) : vérifié en local, 3 vidéos sur 3 ont fini
-par passer sans cookies ce jour-là (toutes via le client android).
+worker essaie successivement des combinaisons de clients, d'abord
+`tv,web_embedded` qui contourne SABR et expose le 720p séparé (voir
+« Stratégie multi-clients » ci-dessus) : vérifié en local, Rick Astley
+en 1280×720 + AAC sans cookies ce jour-là.
 Ce n'est donc pas une garantie : sans cookies, le téléchargement reste
 fragile, et le vrai repli est l'import du fichier depuis YouTube
 Studio (le studio affiche les étapes quand le téléchargement échoue).
