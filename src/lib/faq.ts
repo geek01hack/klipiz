@@ -25,8 +25,20 @@ export const FAQS: FaqItem[] = [
     a: "Oui. Le paiement se fait par SasPay, en Mobile Money (MTN, Moov, Celtiis) ou par carte, en FCFA. Le prix affiché en FCFA est celui que tu paies ; l'équivalent en euros est indicatif, au taux de 1 € = 655,957 FCFA.",
   },
   {
+    q: "Comment sont comptés les crédits ?",
+    a: "33 crédits = 1 minute de vidéo source, et toute minute entamée est facturée entière : une vidéo de 61 secondes coûte 66 crédits (2 minutes × 33), une vidéo de 10 secondes coûte 33 crédits. Le coût est affiché dans le studio avant chaque génération, et il dépend uniquement de la durée de la vidéo source, pas du nombre de clips.",
+  },
+  {
+    q: "Et si la génération échoue ?",
+    a: "Si la génération échoue, aucun crédit n'est débité : le débit et la création des clips se font dans la même opération, donc un échec avant la création des clips ne coûte rien. Si ton solde a quand même baissé sans que tes clips apparaissent, contacte-nous via la page Contact en précisant la date et l'heure : on vérifie et on te rend tes crédits.",
+  },
+  {
+    q: "Comment résilier ? Et se faire rembourser ?",
+    a: "Il n'y a pas d'abonnement à reconduction automatique : chaque plan est un paiement unique pour un mois de crédits. Pour arrêter, tu ne renouvelles simplement pas — rien ne sera prélevé. Remboursement : si un paiement a été débité sans que tes crédits ou ton plan soient activés, contacte-nous via la page Contact : on vérifie le paiement côté SasPay et on te crédite ou on te rembourse. Les crédits déjà utilisés pour générer des clips ne sont pas remboursables.",
+  },
+  {
     q: "La transcription est-elle gratuite ?",
-    a: "Oui, dans ton navigateur, avec Whisper (Base par défaut, Tiny en option si tu veux aller vite), en français, avec horodatage mot à mot. Ton fichier ne part pas sur un serveur. Le modèle se télécharge une fois, puis reste en cache. Tu peux aussi coller ton texte à la place. La transcription est en test : vérifie les sous-titres avant de publier.",
+    a: "Oui, dans ton navigateur, avec Whisper (Base par défaut, Tiny en option si tu veux aller vite), en français, avec horodatage mot à mot. Ton fichier ne part pas sur un serveur. Le modèle se télécharge une fois, puis reste en cache. Tu peux aussi coller ton texte à la place. La transcription est en test : vérifie les sous-titres avant de publier. Limite : au-delà de 30 minutes, un avertissement s'affiche avant de lancer ; au-delà de 60 minutes, la transcription est refusée — découpe ta vidéo d'abord.",
   },
   {
     q: "Combien de clips puis-je faire à partir d'une vidéo ?",
@@ -38,11 +50,11 @@ export const FAQS: FaqItem[] = [
   },
   {
     q: "Dans quel format sont exportés les clips ?",
-    a: "En WebM vertical 9:16 (540×960), avec les sous-titres incrustés mot à mot quand les horodatages existent, sinon la ligne entière. Le clip entier est exporté, sans limite de durée. Les comptes gratuits exportent avec un filigrane discret « Klipiz » ; les plans payants exportent sans filigrane.",
+    a: "En WebM vertical 9:16 (540×960), avec le son de la vidéo source quand elle en a une, et les sous-titres incrustés. Pour une vidéo importée et transcrite avec Whisper, les sous-titres sont mot à mot (le mot en cours est surligné). Pour une vidéo YouTube, les sous-titres viennent des segments de sous-titres YouTube : l'export les affiche segment par segment, pas mot à mot. Le clip entier est exporté, sans limite de durée. Les comptes gratuits exportent avec un filigrane discret « Klipiz » ; les plans payants exportent sans filigrane.",
   },
   {
     q: "Mes vidéos sont-elles gardées ?",
-    a: "Non. Le traitement se fait dans ton navigateur quand c'est possible : ton fichier n'est jamais envoyé sur un serveur pour la transcription. Les clips générés restent dans ton compte.",
+    a: "Non. Le traitement se fait dans ton navigateur quand c'est possible : ton fichier n'est jamais envoyé sur un serveur pour la transcription. Les clips générés restent dans ton compte 7 jours, puis sont supprimés automatiquement : exporte tes clips avant ce délai.",
   },
   {
     q: "Le score de viralité est-il fiable ?",

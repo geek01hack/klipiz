@@ -1,19 +1,30 @@
 import { NextResponse } from "next/server";
 import { prisma } from "../../../lib/db";
 import { getCurrentUser, refreshMonthlyCredits, totalCredits } from "../../../lib/auth";
-import { buildClipPlan } from "../../../lib/clipPlan";
+import { buildClipPlan, maxClipsFor } from "../../../lib/clipPlan";
 import { creditsForSeconds } from "../../../lib/pricing";
+
+// Durée de conservation des clips (2 déc. 2026) : un projet (et ses
+// clips) est conservé 7 jours dans le compte, puis supprimé
+// automatiquement. Affichée dans les CGU, la FAQ et le studio.
+const CLIP_RETENTION_DAYS = 7;
 
 // GET : mes projets (ce compte uniquement).
 export async function GET() {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Connecte-toi d'abord." }, { status: 401 });
+  // Purge paresseuse : les projets de plus de 7 jours sont supprimés
+  // (les clips suivent, en cascade) avant de renvoyer la liste.
+  const limit = new Date(Date.now() - CLIP_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+  await prisma.project
+    .deleteMany({ where: { userId: user.id, createdAt: { lt: limit } } })
+    .catch(() => undefined);
   const projects = await prisma.project.findMany({
     where: { userId: user.id },
     orderBy: { createdAt: "desc" },
     include: { clips: { orderBy: { position: "asc" } } },
   });
-  return NextResponse.json({ projects });
+  return NextResponse.json({ projects, clipRetentionDays: CLIP_RETENTION_DAYS });
 }
 
 // POST : créer un projet et ses clips, en débitant les crédits.
@@ -68,45 +79,89 @@ export async function POST(req: Request) {
       );
     }
 
-    // CORRIGÉ : débit + création du projet dans la même transaction.
-    // Avant, le débit avait lieu d'abord : si la création du projet
-    // échouait ensuite, les crédits étaient perdus sans clips.
+    // CORRIGÉ (2 déc. 2026) : on construit le plan AVANT tout débit et
+    // on refuse si le nombre de clips demandé est impossible (les clips
+    // ne se chevauchent pas, 5 s minimum chacun) : jamais de clip en
+    // moins sans explication, et jamais de débit dans ce cas.
     const plan = buildClipPlan(durationSeconds, clipCount, clipDuration, words);
-    const project = await prisma.$transaction(async (tx) => {
-      // Débiter d'abord les crédits mensuels, puis les crédits achetés.
-      const monthlyUsed = Math.min(fresh.creditsMonthly, cost);
-      const purchasedUsed = cost - monthlyUsed;
-      await tx.user.update({
-        where: { id: user.id },
-        data: {
-          creditsMonthly: fresh.creditsMonthly - monthlyUsed,
-          creditsPurchased: fresh.creditsPurchased - purchasedUsed,
+    if (plan.length < clipCount) {
+      const max = maxClipsFor(durationSeconds);
+      return NextResponse.json(
+        {
+          error: `Impossible de faire ${clipCount} clips distincts sur une vidéo de ${durationSeconds} s avec des clips de cette durée (maximum : ${max}). Choisis moins de clips, ou une durée de clip plus courte. Aucun crédit n'a été débité.`,
+          maxClips: max,
         },
-      });
-      return tx.project.create({
-        data: {
-          userId: user.id,
-          title: String(body.title || "Vidéo sans titre").slice(0, 120),
-          sourceType: body.sourceType === "youtube" ? "youtube" : "upload",
-          sourceUrl: body.sourceUrl ? String(body.sourceUrl) : null,
-          durationSeconds,
-          clipCount,
-          clipDuration,
-          status: "done",
-          clips: {
-            create: plan.map((c, i) => ({
-              position: i,
-              title: c.title,
-              startSecond: c.start,
-              endSecond: c.end,
-              score: c.score,
-              caption: c.caption,
-            })),
+        { status: 400 },
+      );
+    }
+
+    // CORRIGÉ (2 déc. 2026) : débit atomique. Avant, le solde était lu
+    // puis mis à jour sans condition : deux générations lancées en même
+    // temps pouvaient passer le contrôle de solde toutes les deux et
+    // rendre le solde négatif. Maintenant, la mise à jour est
+    // conditionnelle (updateMany avec condition de solde) et le débit
+    // se fait par décrément : si le solde réel ne suffit plus au moment
+    // du débit, la mise à jour ne touche aucune ligne et la génération
+    // est refusée (402), sans solde négatif possible.
+    let project;
+    try {
+      project = await prisma.$transaction(async (tx) => {
+        const current = await tx.user.findUnique({ where: { id: user.id } });
+        if (!current || totalCredits(current) < cost) throw new Error("CREDITS_INSUFFICIENT");
+        // Débiter d'abord les crédits mensuels, puis les crédits achetés.
+        const monthlyUsed = Math.min(current.creditsMonthly, cost);
+        const purchasedUsed = cost - monthlyUsed;
+        const debited = await tx.user.updateMany({
+          where: {
+            id: user.id,
+            creditsMonthly: { gte: monthlyUsed },
+            creditsPurchased: { gte: purchasedUsed },
           },
-        },
-        include: { clips: { orderBy: { position: "asc" } } },
+          data: {
+            creditsMonthly: { decrement: monthlyUsed },
+            creditsPurchased: { decrement: purchasedUsed },
+          },
+        });
+        if (debited.count === 0) throw new Error("CREDITS_INSUFFICIENT");
+        return tx.project.create({
+          data: {
+            userId: user.id,
+            title: String(body.title || "Vidéo sans titre").slice(0, 120),
+            sourceType: body.sourceType === "youtube" ? "youtube" : "upload",
+            sourceUrl: body.sourceUrl ? String(body.sourceUrl) : null,
+            durationSeconds,
+            clipCount,
+            clipDuration,
+            status: "done",
+            clips: {
+              create: plan.map((c, i) => ({
+                position: i,
+                title: c.title,
+                startSecond: c.start,
+                endSecond: c.end,
+                score: c.score,
+                caption: c.caption,
+              })),
+            },
+          },
+          include: { clips: { orderBy: { position: "asc" } } },
+        });
       });
-    });
+    } catch (e: any) {
+      if (e?.message === "CREDITS_INSUFFICIENT") {
+        const now = await prisma.user.findUnique({ where: { id: user.id } });
+        const balance = now ? totalCredits(now) : 0;
+        return NextResponse.json(
+          {
+            error: `Crédits insuffisants : cette vidéo coûte ${cost} crédits, tu en as ${balance} (une autre génération vient peut-être de les utiliser). Aucun crédit n'a été débité pour cette génération.`,
+            cost,
+            balance,
+          },
+          { status: 402 },
+        );
+      }
+      throw e;
+    }
     return NextResponse.json({ project, cost, indicative: true });
   } catch (e) {
     console.error(e);

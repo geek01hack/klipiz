@@ -1,5 +1,28 @@
 import { NextResponse } from "next/server";
 import { extractVideoId } from "../../../../lib/youtube";
+import { getCurrentUser } from "../../../../lib/auth";
+
+// CORRIGÉ (2 déc. 2026) : la route était ouverte à tout le monde, sans
+// limite : n'importe qui pouvait l'appeler en boucle et épuiser le
+// service gratuit d'analyse. Maintenant, compte connecté requis (401
+// sinon) + limite simple : 10 analyses par compte et par heure
+// (compteur en mémoire, suffisant pour un usage normal — un utilisateur
+// analyse rarement plus de 10 vidéos par heure).
+const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
+const RATE_LIMIT_MAX = 10;
+const analyzeHits = new Map<string, number[]>();
+
+function rateLimited(userId: string): boolean {
+  const now = Date.now();
+  const hits = (analyzeHits.get(userId) ?? []).filter((t) => now - t < RATE_LIMIT_WINDOW_MS);
+  if (hits.length >= RATE_LIMIT_MAX) {
+    analyzeHits.set(userId, hits);
+    return true;
+  }
+  hits.push(now);
+  analyzeHits.set(userId, hits);
+  return false;
+}
 
 // Route serveur : elle appelle l'API gratuite de transcript à la place
 // du navigateur (l'appel direct depuis le navigateur échoue dans
@@ -45,6 +68,16 @@ async function fetchTranscript(apiUrl: string): Promise<FetchOutcome> {
 }
 
 export async function POST(req: Request) {
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json({ error: "Connecte-toi d'abord pour analyser une vidéo YouTube." }, { status: 401 });
+  }
+  if (rateLimited(user.id)) {
+    return NextResponse.json(
+      { error: "Trop d'analyses YouTube : limite de 10 par heure atteinte. Réessaie dans une heure." },
+      { status: 429 },
+    );
+  }
   try {
     const { url } = await req.json();
     const videoId = extractVideoId(String(url || ""));

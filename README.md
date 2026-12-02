@@ -3,7 +3,7 @@
 1 vidéo longue devient 1 à 10 shorts verticaux 9:16 sous-titrés en français,
 prêts à publier. Pour créateurs et formateurs.
 
-- En FCFA, par Mobile Money. 1re vidéo gratuite, sans carte.
+- En FCFA, par Mobile Money. 10 minutes gratuites, sans carte.
 - Transcription gratuite dans ton navigateur, en test.
 - Aucun utilisateur, témoignage ou résultat inventé.
 

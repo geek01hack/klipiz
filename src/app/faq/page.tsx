@@ -12,7 +12,7 @@ export const metadata: Metadata = {
     description:
       "Toutes les réponses sur Klipiz : prix en FCFA, 33 crédits = 1 minute, 330 crédits offerts, YouTube, export WebM 9:16 et paiement Mobile Money.",
     url: "https://klipiz.vercel.app/faq",
-    images: [{ url: "/og.png", width: 1200, height: 630, alt: "Klipiz — 1 vidéo longue devient 10 shorts sous-titrés en français" }],
+    images: [{ url: "/og.png", width: 1200, height: 630, alt: "Klipiz — 1 vidéo longue devient jusqu'à 10 shorts sous-titrés en français" }],
   },
 };
 

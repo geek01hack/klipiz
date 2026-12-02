@@ -93,7 +93,7 @@ export default function Home() {
           <h1 className="font-display text-4xl font-extrabold leading-tight md:text-5xl">
             1 vidéo longue
             <br />
-            <span className="text-accent">→ 10 shorts</span>
+            <span className="text-accent">→ jusqu'à 10 shorts</span>
             <br />
             sous-titrés
           </h1>
@@ -117,7 +117,7 @@ export default function Home() {
           </div>
           <ul className="mt-6 space-y-1 text-sm font-semibold">
             <li>✓ En FCFA, par Mobile Money.</li>
-            <li>✓ 1re vidéo gratuite, sans carte.</li>
+            <li>✓ 10 minutes gratuites, sans carte.</li>
             <li>✓ Transcription gratuite dans ton navigateur, en test.</li>
           </ul>
         </div>
@@ -181,6 +181,15 @@ export default function Home() {
         <div className="mt-4">
           <Pricing />
         </div>
+        <div className="mt-4 rounded-[14px] border border-border bg-surface p-5 text-sm">
+          <h3 className="font-display font-bold">Règles d&apos;argent, sans surprise</h3>
+          <ul className="mt-2 space-y-1 text-dim">
+            <li>✓ Minute entamée = minute facturée : 33 crédits par minute de vidéo source, toute minute commencée compte entière.</li>
+            <li>✓ Échec = crédits rendus : si la génération échoue, aucun crédit n&apos;est débité.</li>
+            <li>✓ Pas d&apos;abonnement à reconduction automatique : chaque plan est un paiement unique pour un mois de crédits.</li>
+            <li>✓ Remboursement : si un paiement est débité sans que tes crédits soient activés, contacte-nous — on vérifie côté SasPay et on te crédite ou on te rembourse.</li>
+          </ul>
+        </div>
       </section>
 
       <section id="faq" className="py-6">
@@ -202,7 +211,7 @@ export default function Home() {
 
       <section className="mt-6 rounded-[14px] border border-border bg-surface p-5 text-center">
         <h2 className="font-display text-2xl font-bold md:text-3xl">
-          Ta première vidéo gratuite t&apos;attend
+          Tes 10 minutes gratuites t&apos;attendent
         </h2>
         <p className="mt-2 text-sm text-dim">
           330 crédits offerts à l&apos;inscription, soit 10 minutes de vidéo, sans carte.

@@ -26,10 +26,32 @@ export default function ComptePage() {
     if (q === "success") setMsg("Paiement confirmé, ton plan / pack est activé. Merci !");
     else if (q === "pending") setMsg("Paiement pas encore confirmé : réessaie dans quelques minutes, ou contacte-nous.");
     else if (q === "failed") setMsg("Paiement non abouti : aucun débit, tu peux réessayer.");
-    else if (q === "error" || q === "none") setMsg("On n'a pas pu vérifier ton paiement : réessaie ou contacte-nous.");
+    // CORRIGÉ (2 déc. 2026) : « none » ne veut plus dire « paiement non
+    // vérifié » dans tous les cas. La route /api/saspay/confirm ne
+    // renvoie « none » que quand il n'y a AUCUN paiement en attente ET
+    // aucun paiement récent déjà confirmé (le cas « déjà payé par le
+    // webhook » renvoie « success »). Le message le dit : vérifie le
+    // solde, qui a peut-être déjà été crédité.
+    else if (q === "none") setMsg("Aucun paiement en attente trouvé : si tu viens de payer, ton paiement a peut-être déjà été confirmé — vérifie ton solde ci-dessus. S'il n'a pas changé, contacte-nous.");
+    else if (q === "error") setMsg("On n'a pas pu vérifier ton paiement : réessaie ou contacte-nous.");
   }, []);
 
   async function activate(kind: "plan" | "pack", ref: string) {
+    // CORRIGÉ (2 déc. 2026) : acheter un plan REMPLACE les crédits
+    // mensuels actuels par ceux du nouveau plan (voir fulfillPayment).
+    // On prévient avant le paiement quand des crédits mensuels restants
+    // seront écrasés. Les crédits achetés en pack ne sont pas touchés.
+    if (kind === "plan" && me && me.creditsMonthly > 0) {
+      const plan = PLANS[ref as keyof typeof PLANS];
+      if (
+        plan &&
+        !window.confirm(
+          `Attention : il te reste ${me.creditsMonthly} crédits mensuels. En achetant le plan ${plan.name}, ils seront remplacés par ${plan.credits.toLocaleString("fr-FR")} crédits — tes ${me.creditsMonthly} crédits restants seront perdus. Tes crédits achetés en pack (${me.creditsPurchased}) ne sont pas touchés. Continuer quand même ?`,
+        )
+      ) {
+        return;
+      }
+    }
     setBusy(true);
     setMsg("");
     const res = await fetch("/api/credits", {
@@ -104,6 +126,11 @@ export default function ComptePage() {
         </p>
         <p className="mt-1 text-sm">Deux choix : passer au plan supérieur, ou acheter un pack.</p>
         {msg && <p className="mt-2 rounded-lg bg-surface2 p-3 text-sm">{msg}</p>}
+        {msg && (
+          <p className="mt-2 text-sm">
+            <Link className="font-semibold text-accent underline" href="/contact">Contacter le support (WhatsApp, réponse sous 2 à 4 heures ouvrées) →</Link>
+          </p>
+        )}
         <p className="mt-2 text-xs text-dim">
           Paiement SasPay (Mobile Money / carte, voir src/lib/saspay.ts).
           {demoMode ? (
@@ -123,7 +150,7 @@ export default function ComptePage() {
               <p className="font-display font-bold">{p.name}</p>
               <p className="mt-1 font-display text-lg font-extrabold">{p.priceFcfa.toLocaleString("fr-FR")} FCFA / mois</p>
               <p className="text-xs text-dim">{eurLabel(p.priceFcfa)} / mois</p>
-              <p className="mt-1 text-sm">{p.credits} crédits / mois</p>
+              <p className="mt-1 text-sm">{p.credits.toLocaleString("fr-FR")} crédits / mois</p>
               <button onClick={() => activate("plan", id)} disabled={busy} className="mt-3 w-full rounded-full bg-accent px-3 py-2 text-sm font-bold text-accentText disabled:opacity-50">
                 Choisir {p.name}
               </button>

@@ -25,6 +25,17 @@ export function targetSeconds(duration: ClipDuration, totalSeconds: number): num
   return Math.min(45, Math.max(15, totalSeconds / 5 || 45));
 }
 
+// Nombre maximum de clips distincts possibles sur une vidéo de cette
+// durée (2 déc. 2026). Les clips ne se chevauchent pas et durent au
+// minimum 5 s : au-delà de totalSeconds / 5 clips, il n'y a plus de
+// place pour un clip distinct. Sert à refuser AVANT le débit quand
+// l'utilisateur demande plus de clips que la vidéo ne peut en donner
+// (ex. 10 clips sur une vidéo de 10 s), avec un message clair.
+export function maxClipsFor(totalSeconds: number): number {
+  if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) return 1;
+  return Math.max(1, Math.min(10, Math.floor(totalSeconds / 5)));
+}
+
 function scoreFor(wordsInClip: Word[], clipSeconds: number): number {
   // Indicatif : densité de parole dans le passage, ramenée à 58-85.
   const density = wordsInClip.length / Math.max(1, clipSeconds);

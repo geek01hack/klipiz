@@ -33,11 +33,11 @@ export default function Pricing({ onChoose }: { onChoose?: (ref: string) => void
               )}
               {p.id === "free" ? (
                 <p className="mt-2 text-sm font-semibold text-accent">
-                  {p.credits} crédits — une seule fois, à l&apos;inscription
+                  {p.credits.toLocaleString("fr-FR")} crédits — une seule fois, à l&apos;inscription
                 </p>
               ) : (
                 <p className="mt-2 text-sm font-semibold text-accent">
-                  {p.credits} crédits / mois
+                  {p.credits.toLocaleString("fr-FR")} crédits / mois
                 </p>
               )}
               <p className="text-xs text-dim">soit {p.minutes} minutes de vidéo</p>
@@ -64,6 +64,11 @@ export default function Pricing({ onChoose }: { onChoose?: (ref: string) => void
       <p className="mt-4 text-xs text-dim">
         Le prix à payer est celui en FCFA. L&apos;équivalent en euros est indicatif, au taux de
         1 € = 655,957 FCFA. Aucun prix en dollars.
+      </p>
+      <p className="mt-2 text-xs text-dim">
+        Acheter un plan remplace tes crédits mensuels actuels par ceux du nouveau plan : les
+        crédits mensuels restants sont perdus. Tes crédits achetés en pack ne sont pas touchés,
+        ils n&apos;expirent jamais.
       </p>
 
       <h3 className="mt-10 font-display text-lg font-bold">Packs de crédits — quand les crédits sont épuisés</h3>

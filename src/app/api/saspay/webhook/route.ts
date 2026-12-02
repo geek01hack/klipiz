@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "../../../../lib/db";
 import {
   reconcilePendingPayments,
+  expireStalePendingPayments,
   verifyAndFulfill,
   verifyWebhookSignature,
 } from "../../../../lib/saspay";
@@ -54,6 +55,9 @@ export async function POST(req: Request) {
         }
       }
       // Réconciliation des paiements en attente via l'API SasPay.
+      // D'abord, on expire les PENDING trop anciens (sinon ils restent
+      // en attente indéfiniment sans issue).
+      await expireStalePendingPayments();
       const result = await reconcilePendingPayments();
       return NextResponse.json({ ok: true, ...result });
     }

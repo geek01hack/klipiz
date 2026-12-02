@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { buildClipPlan, type Word } from "../../lib/clipPlan";
+import { buildClipPlan, maxClipsFor, type Word } from "../../lib/clipPlan";
 import { creditsForSeconds, CREDITS_PER_MINUTE } from "../../lib/pricing";
 import { transcribeFile, estimateSeconds } from "../../lib/transcription";
 
@@ -102,8 +102,28 @@ export default function StudioPage() {
     v.src = url;
   }
 
+  // Limites de transcription (2 déc. 2026) : Whisper tourne dans le
+  // navigateur, en temps presque réel ou plus lentement. Au-delà de
+  // 30 minutes, on prévient avant de lancer ; au-delà de 60 minutes,
+  // on refuse : il faut découper la vidéo d'abord.
+  const TRANSCRIPTION_WARN_SECONDS = 30 * 60;
+  const TRANSCRIPTION_MAX_SECONDS = 60 * 60;
+
   async function transcribe() {
     if (!file) return setError("Importe d'abord une vidéo.");
+    if (duration > TRANSCRIPTION_MAX_SECONDS) {
+      return setError(
+        `Vidéo trop longue pour une transcription dans ton navigateur (limite : 60 minutes, ta vidéo dure ${Math.round(duration / 60)} minutes). Découpe ta vidéo en parties de moins de 60 minutes, puis transcris chaque partie.`,
+      );
+    }
+    if (
+      duration > TRANSCRIPTION_WARN_SECONDS &&
+      !window.confirm(
+        `Ta vidéo dure ${Math.round(duration / 60)} minutes : la transcription Whisper dans ton navigateur peut prendre très longtemps (environ ${estimateSeconds(duration, model, /iPhone|Android/i.test(navigator.userAgent))} s estimées, ou plus sur téléphone). Continuer quand même ?`,
+      )
+    ) {
+      return;
+    }
     setError("");
     setBusy(true);
     try {
@@ -163,6 +183,16 @@ export default function StudioPage() {
 
   async function generate() {
     if (!duration) return setError("Importe une vidéo ou analyse une URL YouTube d'abord.");
+    // CORRIGÉ (2 déc. 2026) : on refuse AVANT tout débit si le nombre
+    // de clips demandé est impossible sur une vidéo aussi courte (les
+    // clips ne se chevauchent pas, 5 s minimum chacun). Le serveur
+    // refait le même contrôle avant de débiter.
+    const maxClips = maxClipsFor(duration);
+    if (clipCount > maxClips) {
+      return setError(
+        `Impossible de faire ${clipCount} clips distincts sur une vidéo de ${duration} s (maximum : ${maxClips} clips de 5 s minimum). Choisis moins de clips, ou une vidéo plus longue. Aucun crédit n'a été débité.`,
+      );
+    }
     setError("");
     setBusy(true);
     const balanceBefore = me?.totalCredits ?? 0;
@@ -262,7 +292,14 @@ export default function StudioPage() {
       setTranscriptText(ws.map((w) => w.text).join(" "));
       setClips(buildClipPlan(duration, clipCount, clipDuration as any, ws));
       setYtDownloaded(true);
-      setStatus(`Vidéo téléchargée (${(blob.size / 1024 / 1024).toFixed(1)} Mo) : tu peux maintenant la transcrire (Whisper, gratuit, dans ton navigateur) et exporter les clips.`);
+      // CORRIGÉ (2 déc. 2026) : après le téléchargement, on restait sur
+      // l'onglet YouTube, où l'élément vidéo (videoRef) n'existe pas :
+      // l'export répondait « Export disponible seulement pour une vidéo
+      // importée ». On bascule sur l'onglet Importer, où la vidéo
+      // téléchargée est chargée comme un fichier importé : l'export
+      // (image + son) est alors possible.
+      setTab("upload");
+      setStatus(`Vidéo téléchargée (${(blob.size / 1024 / 1024).toFixed(1)} Mo) et chargée dans l'onglet Importer : tu peux maintenant la transcrire (Whisper, gratuit, dans ton navigateur) et exporter les clips avec le son.`);
     } finally {
       setBusy(false);
       setYtDownloading(false);
@@ -288,8 +325,38 @@ export default function StudioPage() {
       canvas.width = 540;
       canvas.height = 960;
       const ctx = canvas.getContext("2d")!;
-      const stream = canvas.captureStream(30);
-      const rec = new MediaRecorder(stream, { mimeType: "video/webm" });
+      const canvasStream = canvas.captureStream(30);
+      // CORRIGÉ (2 déc. 2026) : l'export était MUET. MediaRecorder
+      // n'enregistrait que le flux du canvas (image seule) : la piste
+      // audio de la vidéo source n'était jamais ajoutée. On récupère la
+      // piste audio de l'élément vidéo (captureStream) et on l'ajoute au
+      // flux enregistré. Sans piste audio (vidéo source muette), on
+      // exporte vidéo seule et on le dit clairement dans le message.
+      const combinedStream = new MediaStream(canvasStream.getVideoTracks());
+      let hasAudio = false;
+      const mediaEl = video as HTMLVideoElement & {
+        captureStream?: () => MediaStream;
+        mozCaptureStream?: () => MediaStream;
+      };
+      const capture = mediaEl.captureStream || mediaEl.mozCaptureStream;
+      if (capture) {
+        try {
+          const videoStream = capture.call(video);
+          videoStream.getAudioTracks().forEach((t) => {
+            combinedStream.addTrack(t);
+            hasAudio = true;
+          });
+        } catch {
+          // captureStream indisponible sur ce navigateur : export vidéo seule.
+        }
+      }
+      // La vidéo ne doit pas être muette, sinon la piste capturée est vide.
+      video.muted = false;
+      video.volume = 1;
+      const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")
+        ? "video/webm;codecs=vp8,opus"
+        : "video/webm";
+      const rec = new MediaRecorder(combinedStream, { mimeType });
       const chunks: Blob[] = [];
       rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
       const done = new Promise<void>((resolve) => (rec.onstop = () => resolve()));
@@ -388,7 +455,7 @@ export default function StudioPage() {
       a.download = `klipiz-clip-${i + 1}.webm`;
       a.click();
       setStatus(
-        `Clip exporté en WebM 9:16 (${Math.round(exportSeconds)} s, avec sous-titres incrustés mot à mot${isFree ? ", filigrane Klipiz (compte gratuit)" : ""}).`,
+        `Clip exporté en WebM 9:16 (${Math.round(exportSeconds)} s, ${hasAudio ? "avec le son de la vidéo" : "sans son — la vidéo source n'a pas de piste audio"}, avec sous-titres incrustés mot à mot${isFree ? ", filigrane Klipiz (compte gratuit)" : ""}).`,
       );
     } catch (e: any) {
       setError(`Export impossible : ${e?.message || "erreur inconnue"}.`);
@@ -487,6 +554,9 @@ export default function StudioPage() {
               <option value="base">Base (~75 Mo, plus précis, recommandé)</option>
             </select>
           </p>
+          <p className="mt-1 text-xs text-dim">
+            Transcription dans ton navigateur : au-delà de 30 minutes, un avertissement s&apos;affiche avant de lancer ; au-delà de 60 minutes, la transcription est refusée — découpe ta vidéo d&apos;abord.
+          </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button onClick={transcribe} disabled={busy || !file} className="rounded-full bg-accent px-4 py-2 text-sm font-bold text-accentText disabled:opacity-50">
               Transcrire ma vidéo
@@ -523,6 +593,11 @@ export default function StudioPage() {
             <p><strong>Récapitulatif avant lancement</strong></p>
             <p>Clips demandés : {clipCount} — Durée : {DURATIONS.find((d) => d.id === clipDuration)?.label}</p>
             <p>Durée de la vidéo : {duration} s — Coût : {cost} crédits (33 crédits = 1 minute)</p>
+            {duration > 0 && clipCount > maxClipsFor(duration) && (
+              <p className="mt-1 font-semibold text-coral">
+                Trop de clips pour une vidéo de {duration} s : maximum {maxClipsFor(duration)} clips distincts. Réduis le nombre de clips, sinon la génération sera refusée.
+              </p>
+            )}
             {genSummary && genSummary.duration === duration && genSummary.clipCount === clipCount && genSummary.clipDuration === clipDuration ? (
               <p>Solde actuel : {Math.max(0, genSummary.balanceBefore - genSummary.cost)} crédits (déjà débité)</p>
             ) : (
@@ -576,7 +651,7 @@ export default function StudioPage() {
                   {exporting ? "Export…" : "Exporter ce clip en WebM 9:16"}
                 </button>
                 <p className="mt-2 text-xs text-dim">
-                  Export WebM 9:16, clip entier, sous-titres mot à mot quand la transcription est disponible
+                  Export WebM 9:16, clip entier, avec le son de la vidéo source quand elle en a une. Sous-titres mot à mot quand la transcription Whisper est disponible ; pour une vidéo YouTube, les sous-titres suivent les segments de sous-titres YouTube, affichés segment par segment
                   {me?.plan === "free" ? ", avec filigrane « Klipiz » (compte gratuit — passe à un plan payant pour l'enlever)" : ", sans filigrane"}.
                 </p>
                 {!fileUrl && <p className="mt-2 text-xs text-dim">Export indisponible pour une URL YouTube : importe le fichier vidéo.</p>}
@@ -589,6 +664,7 @@ export default function StudioPage() {
       {projects.length > 0 && (
         <div className="mt-8">
           <h2 className="font-display text-xl font-bold">Mes clips (projets enregistrés)</h2>
+          <p className="mt-1 text-xs text-dim">Conservés 7 jours dans ton compte, puis supprimés automatiquement : exporte tes clips avant ce délai.</p>
           <ul className="mt-3 space-y-2">
             {projects.map((p) => (
               <li key={p.id} className="rounded-[14px] border border-border bg-surface p-4 text-sm">

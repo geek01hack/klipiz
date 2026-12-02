@@ -103,6 +103,9 @@ function unwrap<T>(json: any): T {
 
 async function saspayRequest<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
   assertKeyMatchesEnvironment();
+  // CORRIGÉ (2 déc. 2026) : délai de 15 s sur chaque appel SasPay.
+  // Avant, un appel bloqué pouvait attendre indéfiniment et figer la
+  // requête (checkout, confirmation, webhook).
   const res = await fetch(`${saspayBaseUrl()}${path}`, {
     method: options.method ?? "GET",
     headers: {
@@ -110,6 +113,7 @@ async function saspayRequest<T>(path: string, options: { method?: string; body?:
       "Content-Type": "application/json",
     },
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    signal: AbortSignal.timeout(15000),
   });
   const json: any = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -305,6 +309,21 @@ export async function verifyAndFulfill(sessionId: string): Promise<{
     Number(verification.requested_amount) !== payment.amountFcfa ||
     verification.currency !== payment.currency
   ) {
+    // CORRIGÉ (2 déc. 2026) : un MISMATCH persistant ne doit pas laisser
+    // le paiement PENDING indéfiniment sans issue. Le paiement est
+    // marqué en échec explicite (FAILED) : l'utilisateur voit un message
+    // clair (« paiement non abouti ») et peut réessayer ou contacter le
+    // support, au lieu d'attendre un crédit qui n'arrivera jamais.
+    // Le détail est consigné côté serveur pour l'enquête.
+    console.error(
+      `SasPay MISMATCH pour le paiement ${payment.id} (session ${sessionId}) : ` +
+        `vérification status=${verification.status}, montant=${verification.requested_amount} ${verification.currency}, ` +
+        `attendu=${payment.amountFcfa} ${payment.currency}. Paiement marqué FAILED.`,
+    );
+    await prisma.payment.updateMany({
+      where: { id: payment.id, status: "PENDING" },
+      data: { status: "FAILED" },
+    });
     return { paid: false, status: "MISMATCH", paymentId: payment.id };
   }
 
@@ -314,6 +333,41 @@ export async function verifyAndFulfill(sessionId: string): Promise<{
   });
   const credited = await fulfillPayment(payment.id);
   return { paid: credited, status: "PAID", paymentId: payment.id };
+}
+
+/**
+ * Marque en échec explicite (EXPIRED) les paiements en attente qui ne
+ * peuvent plus aboutir (2 déc. 2026) : un paiement PENDING ne doit pas
+ * rester indéfiniment sans issue.
+ *  - PENDING de plus de 24 h : la session de checkout est expirée côté
+ *    SasPay, le paiement ne sera plus jamais confirmé.
+ *  - PENDING sans id de session (orphelin : la session n'a jamais été
+ *    créée ou son id n'a jamais été enregistré) de plus de 1 h : il ne
+ *    pourra jamais être vérifié, puisqu'il n'a pas de session à vérifier.
+ * Retourne le nombre de paiements expirés. Appelé par la route de
+ * confirmation (retour navigateur) et par le webhook, avant toute
+ * réconciliation.
+ */
+export async function expireStalePendingPayments(userId?: string): Promise<number> {
+  const now = Date.now();
+  const old = await prisma.payment.updateMany({
+    where: {
+      status: "PENDING",
+      createdAt: { lt: new Date(now - 24 * 60 * 60 * 1000) },
+      ...(userId ? { userId } : {}),
+    },
+    data: { status: "EXPIRED" },
+  });
+  const orphan = await prisma.payment.updateMany({
+    where: {
+      status: "PENDING",
+      saspaySessionId: null,
+      createdAt: { lt: new Date(now - 60 * 60 * 1000) },
+      ...(userId ? { userId } : {}),
+    },
+    data: { status: "EXPIRED" },
+  });
+  return old.count + orphan.count;
 }
 
 /**

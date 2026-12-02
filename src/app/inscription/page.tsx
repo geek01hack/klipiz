@@ -45,7 +45,7 @@ export default function SignupPage() {
             Créer un compte
           </span>
         </div>
-        <h1 className="mt-6 font-display text-2xl font-extrabold">Créez votre compte gratuit</h1>
+        <h1 className="mt-6 font-display text-2xl font-extrabold">Crée ton compte gratuit</h1>
         <p className="mt-1 text-sm text-dim">
           330 crédits gratuits à l&apos;inscription, soit 10 minutes de vidéo, sans carte.
         </p>
@@ -75,7 +75,11 @@ export default function SignupPage() {
           Déjà un compte ?{" "}
           <Link className="font-semibold text-accent underline" href="/login">Se connecter</Link>
         </p>
-        <p className="mt-2 text-xs text-dim">Prototype : l&apos;inscription crée un vrai compte, avec 330 crédits offerts.</p>
+        <p className="mt-2 text-xs text-dim">
+          En créant ton compte, tu acceptes les{" "}
+          <Link className="font-semibold text-accent underline" href="/cgu">conditions d&apos;utilisation</Link>.
+          Tes clips sont conservés 7 jours dans ton compte, puis supprimés automatiquement.
+        </p>
       </div>
     </div>
   );
