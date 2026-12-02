@@ -44,6 +44,7 @@ export default function StudioPage() {
   const [ytDownloading, setYtDownloading] = useState(false);
   const [ytDownloaded, setYtDownloaded] = useState(false);
   const [selected, setSelected] = useState(0);
+  const [openedProjectId, setOpenedProjectId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   // CORRIGÉ (1er déc.) : après une génération, le récapitulatif
   // « Solde après » soustrayait le coût une deuxième fois du solde déjà
@@ -88,6 +89,7 @@ export default function StudioPage() {
   function onFile(f: File | undefined) {
     if (!f) return;
     setFile(f);
+    setOpenedProjectId(null);
     setWords([]);
     setTranscriptText("");
     setClips([]);
@@ -163,6 +165,35 @@ export default function StudioPage() {
     setStatus(words.length ? "Clips calculés sur les paroles." : "Clips calculés sans transcription (indicatif).");
   }
 
+  // Rouvrir un projet enregistré : ses clips, leurs sous-titres et sa
+  // durée sont en base, on les recharge dans le studio. La vidéo
+  // elle-même n'est pas conservée (seul son titre l'est) : pour voir
+  // l'aperçu et exporter, il faut réimporter le fichier vidéo.
+  function openProject(p: Project) {
+    const converted = p.clips.map(toClientClip).filter((c: Clip | null): c is Clip => c !== null);
+    if (converted.length === 0) return setError("Ce projet n'a plus de clips valides. Génère de nouveaux clips.");
+    if (fileUrl) URL.revokeObjectURL(fileUrl);
+    setFile(null);
+    setFileUrl("");
+    setYt(null);
+    setYtDownloaded(false);
+    setWords([]);
+    setTranscriptText("");
+    setClips(converted);
+    setDuration(p.durationSeconds);
+    setClipCount(Math.max(1, Math.min(10, converted.length)));
+    if (["auto", "moins30", "30-60", "60-90"].includes((p as any).clipDuration)) {
+      setClipDuration((p as any).clipDuration);
+    }
+    setSelected(0);
+    setGenSummary(null);
+    setOpenedProjectId(p.id);
+    setTab("upload");
+    setError("");
+    setStatus(`Projet « ${p.title} » rouvert : ses ${converted.length} clips et leurs sous-titres sont là. Pour voir l'aperçu et exporter, importe le fichier vidéo.`);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   // CORRIGÉ (1er déc.) : le serveur renvoie les clips avec les champs
   // Prisma startSecond / endSecond, pas start / end. L'ancienne version
   // faisait setClips(data.project.clips) tel quel : c.start était
@@ -217,6 +248,7 @@ export default function StudioPage() {
       const converted = data.project.clips.map(toClientClip).filter((c: Clip | null): c is Clip => c !== null);
       if (converted.length === 0) return setError("Génération impossible, réessaie.");
       setClips(converted);
+      setOpenedProjectId(null);
       setGenSummary({ cost: data.cost, balanceBefore, duration, clipCount, clipDuration });
       setStatus(`Clips générés, ${data.cost} crédits débités. Score indicatif, à vérifier sur tes vidéos.`);
       // Analytics (Vercel, sans cookie) : compter les générations.
@@ -756,15 +788,10 @@ export default function StudioPage() {
 
   return (
     <div className="py-8">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-accent">Ton espace de travail</p>
-          <h1 className="mt-1 font-display text-3xl font-bold">Studio</h1>
-          <p className="mt-1 text-sm text-dim">Importe ta vidéo, transcris-la, choisis tes clips, exporte.</p>
-        </div>
-        <p className="max-w-full break-words rounded-full bg-accent px-3 py-1.5 text-sm font-extrabold text-accentText">
-          ⚡ {me.totalCredits} crédits ({me.creditsMonthly} {me.plan === "free" ? "d'essai" : "mensuels"} + {me.creditsPurchased} achetés) — Plan {me.plan}
-        </p>
+      <header>
+        <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-accent">Ton espace de travail</p>
+        <h1 className="mt-1 font-display text-3xl font-bold">Studio</h1>
+        <p className="mt-1 text-sm text-dim">Importe ta vidéo, transcris-la, choisis tes clips, exporte.</p>
       </header>
 
       <ol className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Étapes du studio">
@@ -832,11 +859,18 @@ export default function StudioPage() {
 
       {tab === "upload" ? (
         <div className="mt-5">
-          <label className="block rounded-[14px] border border-dashed border-border bg-surface2 p-4 text-sm font-semibold">
-            Choisis ta vidéo
-            <input className="mt-2 block w-full font-normal" type="file" accept="video/*" onChange={(e) => onFile(e.target.files?.[0])} />
+          {/* Champ fichier personnalisé : le champ natif du navigateur
+              tronquait « Aucun fichier sélectionné » dans cette colonne
+              étroite. Ici le nom du fichier s'affiche sur sa propre ligne,
+              avec retour à la ligne. */}
+          <label className="block cursor-pointer rounded-[14px] border border-dashed border-border bg-surface2 p-4 text-sm">
+            <span className="inline-block rounded-full bg-accent px-4 py-2 font-bold text-accentText">Choisir une vidéo</span>
+            <span className="mt-2 block break-words font-normal text-dim">
+              {file ? file.name : "Aucun fichier sélectionné"}
+            </span>
+            <input className="hidden" type="file" accept="video/*" onChange={(e) => onFile(e.target.files?.[0])} />
           </label>
-          {file && <p className="mt-3 text-sm">{file.name} — durée : {duration} s</p>}
+          {file && <p className="mt-3 text-sm">Durée : {duration} s</p>}
           {fileUrl && (
             <>
               <p className="mt-4 text-sm font-semibold">Ta vidéo source</p>
@@ -899,19 +933,21 @@ export default function StudioPage() {
             </select>
           </p>
           <p className="mt-1 text-xs text-dim">
-            Au-delà de 30 minutes, ça peut être très long ; au-delà de 60 minutes, découpe ta vidéo d&apos;abord.
+            Plus de 30 minutes : très long. Plus de 60 minutes : découpe ta vidéo d&apos;abord.
           </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button onClick={transcribe} disabled={busy || !file} className="rounded-full bg-accent px-4 py-2 text-sm font-bold text-accentText disabled:opacity-50">
-              Transcrire ma vidéo
-            </button>
-            <button onClick={previewPlan} className="rounded-full border border-border px-4 py-2 text-sm font-semibold">Aperçu des clips sans transcription</button>
-          </div>
-          <label className="mt-4 block text-sm font-semibold">
-            Ou colle ton texte
-            <textarea className="mt-1 w-full rounded-lg border border-border bg-surface2 px-3 py-2.5 text-sm" rows={3} value={pasteText} onChange={(e) => setPasteText(e.target.value)} placeholder="Colle ici le texte de ta vidéo…" />
-          </label>
-          <button onClick={usePastedText} className="mt-2 rounded-full border border-border px-4 py-2 text-sm font-semibold">Utiliser ce texte</button>
+          <button onClick={transcribe} disabled={busy || !file} className="mt-3 w-full rounded-full bg-accent px-4 py-2.5 text-sm font-bold text-accentText disabled:opacity-50">
+            Transcrire ma vidéo
+          </button>
+          <button onClick={previewPlan} className="mt-2 w-full text-center text-sm font-semibold text-dim underline">
+            Aperçu des clips sans transcription
+          </button>
+          {/* Le collage de texte est secondaire : il est replié par
+              défaut, pour ne pas alourdir la carte. */}
+          <details className="mt-4 rounded-[14px] border border-border bg-surface2 p-4">
+            <summary className="cursor-pointer text-sm font-semibold">Ou colle ton texte</summary>
+            <textarea className="mt-3 w-full rounded-lg border border-border bg-surface px-3 py-2.5 text-sm" rows={3} value={pasteText} onChange={(e) => setPasteText(e.target.value)} placeholder="Colle ici le texte de ta vidéo…" />
+            <button onClick={usePastedText} className="mt-2 rounded-full border border-border px-4 py-2 text-sm font-semibold">Utiliser ce texte</button>
+          </details>
           {transcriptText && <p className="mt-3 text-sm text-dim">Transcription : {transcriptText.slice(0, 300)}{transcriptText.length > 300 ? "…" : ""}</p>}
             </div>
           </section>
@@ -1019,19 +1055,51 @@ export default function StudioPage() {
           <h2 className="font-display text-lg font-bold">
             <span className="text-accent">4</span> · Aperçu et export
           </h2>
-          <div className="mx-auto mt-6 aspect-[9/16] max-w-[200px] rounded-[14px] border border-dashed border-border bg-surface2" aria-hidden="true" />
-          <p className="mt-6 text-center text-sm text-dim">Tes clips apparaîtront ici. Importe une vidéo, puis génère tes clips.</p>
+          <div className="mx-auto mt-6 aspect-[9/16] max-w-[240px] rounded-[14px] border border-dashed border-border bg-surface2" aria-hidden="true" />
+          <p className="mt-6 text-center text-sm text-dim">Tes clips apparaîtront ici, en format vertical 9:16, prêts à exporter.</p>
+          <ol className="mx-auto mt-6 max-w-md space-y-3 text-sm">
+            {[
+              ["1", "Importe ta vidéo", "Un fichier depuis ton téléphone ou ton ordinateur, ou une URL YouTube."],
+              ["2", "Transcris-la", "Gratuit, dans ton navigateur : tes paroles servent à trouver les meilleurs moments."],
+              ["3", "Choisis tes clips", "De 1 à 10 clips, de moins de 30 secondes à 90 secondes."],
+              ["4", "Exporte", "Un clip vertical, avec le son et les sous-titres, prêt à publier."],
+            ].map(([n, title, text]) => (
+              <li key={n} className="flex items-start gap-3 rounded-[14px] border border-border bg-surface2 p-4">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent text-sm font-extrabold text-accentText">{n}</span>
+                <span>
+                  <strong>{title}</strong>
+                  <span className="block text-dim">{text}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+          <p className="mx-auto mt-6 max-w-md rounded-[14px] border border-border bg-surface2 p-4 text-center text-sm text-dim">
+            Astuce : pour une vidéo YouTube, colle son URL dans l&apos;onglet « URL YouTube » — ou télécharge-la depuis YouTube Studio et importe-la ici.
+          </p>
         </section>
       )}
 
       {projects.length > 0 && (
         <section aria-label="Mes clips" className="rounded-[18px] border border-border bg-surface p-5 sm:p-6">
           <h2 className="font-display text-lg font-bold">Mes clips</h2>
-          <p className="mt-1 text-xs text-dim">Conservés 7 jours dans ton compte, puis supprimés automatiquement : exporte tes clips avant ce délai.</p>
+          <p className="mt-1 text-xs text-dim">Touche un projet pour le rouvrir dans le studio. Conservés 7 jours dans ton compte, puis supprimés automatiquement : exporte tes clips avant ce délai.</p>
           <ul className="mt-4 space-y-2">
             {projects.map((p) => (
-              <li key={p.id} className="rounded-[14px] border border-border bg-surface2 p-4 text-sm">
-                <strong>{p.title}</strong> — {p.durationSeconds} s — {p.clips.length} clips
+              <li key={p.id}>
+                <button
+                  onClick={() => openProject(p)}
+                  className={`block w-full rounded-[14px] border p-4 text-left text-sm transition hover:border-accent ${
+                    openedProjectId === p.id ? "border-accent bg-surface ring-2 ring-accent" : "border-border bg-surface2"
+                  }`}
+                >
+                  <span className="flex flex-wrap items-baseline justify-between gap-2">
+                    <strong>{p.title}</strong>
+                    <span className="text-xs font-semibold text-accent">
+                      {openedProjectId === p.id ? "Ouvert" : "Rouvrir →"}
+                    </span>
+                  </span>
+                  <span className="mt-1 block text-dim">{p.durationSeconds} s — {p.clips.length} clips</span>
+                </button>
               </li>
             ))}
           </ul>

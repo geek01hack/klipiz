@@ -71,7 +71,7 @@ export default function Header() {
         <div className="flex min-w-0 items-center gap-2 text-sm">
           {me ? (
             <>
-              <span className="hidden rounded-full bg-accent px-3 py-1.5 text-xs font-extrabold text-accentText md:inline">
+              <span className="rounded-full bg-accent px-3 py-1.5 text-xs font-extrabold text-accentText">
                 ⚡ {me.totalCredits} crédits
               </span>
               <button onClick={logout} className="rounded-full border border-border px-3 py-1.5 font-semibold">
