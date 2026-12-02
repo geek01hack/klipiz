@@ -48,13 +48,15 @@ const COOKIES_B64 = process.env.YTDLP_COOKIES_B64 || "";
 const COOKIES_FILE = process.env.YTDLP_COOKIES_FILE || "";
 let cookiesPath = "";
 let cookiesConfigured = false;
+let cookiesCount = 0; // nombre de lignes de cookies (pas de valeurs) : sert à vérifier que le fichier est arrivé complet sur le serveur.
 
 function setupCookies() {
   if (COOKIES_FILE) {
     if (fs.existsSync(COOKIES_FILE)) {
       cookiesPath = COOKIES_FILE;
       cookiesConfigured = true;
-      log("cookies YouTube : configurés (fichier YTDLP_COOKIES_FILE)");
+      cookiesCount = countCookieLines(fs.readFileSync(COOKIES_FILE, "utf8"));
+      log(`cookies YouTube : configurés (fichier YTDLP_COOKIES_FILE, ${cookiesCount} lignes)`);
     } else {
       log("cookies YouTube : YTDLP_COOKIES_FILE introuvable, ignoré :", COOKIES_FILE);
     }
@@ -72,13 +74,23 @@ function setupCookies() {
       fs.writeFileSync(tmp, decoded, { mode: 0o600 });
       cookiesPath = tmp;
       cookiesConfigured = true;
-      log("cookies YouTube : configurés (via YTDLP_COOKIES_B64)");
+      cookiesCount = countCookieLines(decoded);
+      log(`cookies YouTube : configurés (via YTDLP_COOKIES_B64, ${cookiesCount} lignes)`);
     } catch (e) {
       log("cookies YouTube : YTDLP_COOKIES_B64 invalide, ignoré :", e.message);
     }
     return;
   }
   log("cookies YouTube : non configurés (téléchargement sans cookies)");
+}
+
+// Compte les lignes de cookies utiles (sans les commentaires ni les
+// lignes vides) — jamais les valeurs, seulement un nombre.
+function countCookieLines(text) {
+  return String(text || "")
+    .split("\n")
+    .filter((l) => l.trim() !== "" && !l.trim().startsWith("#"))
+    .length;
 }
 setupCookies();
 
@@ -171,18 +183,35 @@ const ATTEMPT_DELAY_MS = 2000; // pause entre deux clients, pour ne pas marteler
 
 /** Classe une erreur yt-dlp (lue sur stderr) :
  * - « antibot » / « retry » : on peut essayer le client suivant ;
- * - « fatal » : on arrête tout de suite ;
- * - « timeout » : tentative trop lente, on peut essayer le client suivant. */
+ * - « fatal » : on arrête tout de suite (vidéo trop longue / trop lourde
+ *   seulement — ce sont les deux seuls cas vraiment définitifs) ;
+ * - « timeout » : tentative trop lente, on peut essayer le client suivant.
+ * CORRIGÉ (2 déc. 2026, 12:00) : le téléchargement de Rick Astley a
+ * échoué sur Render avec le message « Vidéo introuvable, privée ou non
+ * téléchargeable » alors que la vidéo est publique. Cause : plusieurs
+ * blocages YouTube réels (« Unable to download API page: HTTP Error
+ * 403 », « Unable to download video data: HTTP Error 403 », « nsig
+ * extraction failed », « Failed to fetch PO token », « The request was
+ * denied ») n'étaient dans AUCUNE liste : ils tombaient dans le cas
+ * par défaut « fatal », qui arrêtait tout dès la première tentative
+ * (tv,web_embedded) sans essayer les 6 autres clients, et mentait à
+ * l'utilisateur. Règle désormais : une erreur inconnue = on réessaie
+ * avec le client suivant ; seul « trop long / trop lourd » est fatal.
+ * Même « Video unavailable » / « Private video » devient un réessai :
+ * certains clients renvoient « Video unavailable » pour une vidéo qui
+ * existe (réponse incomplète côté YouTube) alors qu'un autre client
+ * passe — si la vidéo est vraiment privée, les 7 clients échouent et
+ * le message final le dit honnêtement. */
 function classifyYtDlpError(stderrText, killed) {
   if (killed) return { kind: "timeout", message: "Téléchargement trop long (plus de 5 minutes) : vidéo trop lourde ou connexion trop lente." };
   if (/Sign in to confirm|not a bot|cookies-from-browser|Verify you are a human/i.test(stderrText)) {
     return { kind: "antibot" };
   }
-  // Autres formes de blocage / réponse YouTube incomplète : le client
-  // suivant a parfois plus de chance (vérifié le 2 déc. 2026 : le
-  // client web répond « The page needs to be reloaded » alors que le
-  // client android passe sur la même IP, sans cookies).
-  if (/The page needs to be reloaded|Requested format is not available|No video formats found|extractor error|Unable to extract|Failed to extract|HTTP Error 429|Too Many Requests|Connection reset|timed out|Temporary failure/i.test(stderrText)) {
+  // Blocages YouTube et erreurs réseau / extraction : on essaie le
+  // client suivant. Liste élargie le 2 déc. 2026 (voir commentaire
+  // ci-dessus) : HTTP 403 sur la page API ou les données vidéo, échec
+  // d'extraction nsig, jeton PO manquant, requête refusée.
+  if (/The page needs to be reloaded|Requested format is not available|No video formats found|Did not get any formats|extractor error|Unable to extract|Unable to download|Failed to extract|Failed to fetch|HTTP Error 403|HTTP Error 429|Too Many Requests|Connection reset|timed out|Temporary failure|nsig|PO token|po_token|Proof of Origin|The request was denied|Private video|Video unavailable|This video is unavailable|age.?restricted|Sign in to confirm your age/i.test(stderrText)) {
     return { kind: "retry" };
   }
   if (/File is larger|exceeds the limit/i.test(stderrText)) {
@@ -191,10 +220,9 @@ function classifyYtDlpError(stderrText, killed) {
   if (/match-filter|longer than/i.test(stderrText)) {
     return { kind: "fatal", message: "Vidéo trop longue (limite : 2 heures)." };
   }
-  if (/Private video|Video unavailable|This video is unavailable|age.?restricted|Sign in to confirm your age/i.test(stderrText)) {
-    return { kind: "fatal", message: "Vidéo introuvable, privée ou non disponible." };
-  }
-  return { kind: "fatal", message: "Vidéo introuvable, privée ou non téléchargeable. Vérifie l'URL et les droits de la vidéo." };
+  // Erreur inconnue : on réessaie avec le client suivant au lieu
+  // d'affirmer que la vidéo est introuvable (voir correctif ci-dessus).
+  return { kind: "retry" };
 }
 
 /** Une tentative de téléchargement avec UNE combinaison de clients
@@ -245,6 +273,16 @@ function downloadOnce(videoId, attempt, tmpFile, timeoutMs) {
         const classified = classifyYtDlpError(stderrText, Boolean(err.killed));
         const error = new Error(classified.message || "Blocage anti-robot YouTube.");
         error.kind = classified.kind;
+        // Extrait brut de l'erreur yt-dlp (première ligne utile, 200
+        // caractères max) : il est joint au message final quand tous les
+        // clients échouent, pour ne plus jamais afficher « vidéo
+        // introuvable » sans dire la vraie cause. Il ne contient ni
+        // cookie ni secret (seulement l'ID vidéo et le texte d'erreur).
+        const firstLine = stderrText
+          .split("\n")
+          .map((l) => l.replace(/^ERROR:\s*/, "").trim())
+          .find((l) => l.length > 0);
+        error.detail = firstLine ? firstLine.slice(0, 200) : "";
         return reject(error);
       }
       fs.stat(tmpFile, (statErr, stat) => {
@@ -324,10 +362,15 @@ async function downloadVideo(videoId) {
   if (lastError && lastError.kind === "timeout") {
     throw new Error("Téléchargement trop long (plus de 5 minutes) : vidéo trop lourde ou connexion trop lente.");
   }
+  // Tous les clients ont échoué : on dit la vraie cause (dernier
+  // message yt-dlp) au lieu de « vidéo introuvable ». Si la vidéo est
+  // vraiment privée ou supprimée, tous les clients renvoient
+  // « Video unavailable » et le détail le montre.
+  const detail = lastError && lastError.detail ? ` (détail YouTube : ${lastError.detail})` : "";
   if (cookiesConfigured) {
-    throw new Error("YouTube demande une vérification anti-robot même avec les cookies configurés sur ce serveur : cette vidéo ne peut pas être téléchargée ici. Essaie ta propre vidéo importée depuis YouTube Studio.");
+    throw new Error(`YouTube a bloqué le téléchargement sur ce serveur, même avec les cookies : la vidéo n'a pas pu être récupérée après tous les essais${detail}. Essaie ta propre vidéo importée depuis YouTube Studio.`);
   }
-  throw new Error("YouTube demande une vérification anti-robot sur ce serveur : cette vidéo ne peut pas être téléchargée sans cookies. Essaie ta propre vidéo importée depuis YouTube Studio.");
+  throw new Error(`YouTube demande une vérification anti-robot sur ce serveur : cette vidéo ne peut pas être téléchargée sans cookies${detail}. Essaie ta propre vidéo importée depuis YouTube Studio.`);
 }
 
 /** Renvoie les infos d'une vidéo (titre, durée, formats ≤ 720p) sans la
@@ -416,6 +459,10 @@ const server = http.createServer(async (req, res) => {
         activeDownloads,
         // Booléen seulement : aucun contenu de cookie n'est exposé.
         cookiesConfigured,
+        // Nombre de lignes de cookies (jamais les valeurs) : permet de
+        // vérifier que le fichier est arrivé complet sur le serveur
+        // (le fichier youtube.com seul en contient ~60).
+        cookiesCount,
         // Combinaisons de clients YouTube essayées successivement
         // (façon savefrom) ; la première (tv,web_embedded) contourne
         // SABR et expose le 720p séparé, fusionné avec ffmpeg.

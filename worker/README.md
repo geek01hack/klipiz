@@ -51,11 +51,33 @@ contourne SABR), `android_vr,tv_downgraded`, `web,android_vr,tv_downgraded`,
 puis `android`, `ios`, `mweb`, `web`, avec 2 s de pause entre deux
 essais, et garde le premier qui réussit. Une tentative est limitée
 à 90 s ; la durée totale d'un téléchargement reste plafonnée à 5 min.
-Seuls les blocages (anti-robot, page à recharger, format indisponible,
-« No video formats found », erreur d'extracteur, 429) déclenchent
-l'essai suivant ; une vidéo privée, trop longue ou trop lourde arrête
-tout de suite. Le format demandé est vidéo 720p max + audio séparés,
+Seuls les cas vraiment définitifs (vidéo trop longue, trop lourde)
+arrêtent tout de suite. Tout le reste (blocage anti-robot, page à
+recharger, format indisponible, « No video formats found », erreur
+d'extracteur, 429, HTTP 403, échec nsig, jeton PO manquant, « Video
+unavailable » d'un client) déclenche l'essai du client suivant.
+Le format demandé est vidéo 720p max + audio séparés,
 fusionnés en mp4 par ffmpeg (`bv*[height<=720][ext=mp4]+ba[ext=m4a]`).
+Quand tous les clients échouent, le message d'erreur joint le détail
+brut de yt-dlp (première ligne, 200 caractères max, sans cookie ni
+secret) au lieu d'affirmer que la vidéo est introuvable. `/health`
+expose aussi `cookiesCount` (nombre de lignes de cookies, jamais les
+valeurs) pour vérifier que le fichier est arrivé complet.
+
+**Correctif du 2 déc. 2026 à 12:00 :** le téléchargement de Rick
+Astley a échoué deux fois sur https://klipiz.vercel.app avec le
+message « Vidéo introuvable, privée ou non téléchargeable » alors que
+la vidéo est publique. Cause prouvée en local : plusieurs blocages
+YouTube réels (HTTP 403 sur la page API ou les données vidéo, échec
+nsig, jeton PO manquant, requête refusée) n'étaient dans aucune liste
+de réessai — ils étaient classés « fatal », arrêtaient tout dès la
+première tentative et mentaient à l'utilisateur. Vérifié en local
+(yt-dlp 2026.11.23) : sans cookies, le téléchargement réussit en
+1280×720 (21 Mo, 16 s) ; avec des cookies invalides, les 7 clients
+échouent (KeyError INNERTUBE_CONTEXT, « Failed to extract any player
+response », « The page needs to be reloaded ») — ce qui confirme que
+la cause côté Render est soit les cookies rejetés, soit l'IP Render
+bloquée plus fort que l'IP locale.
 
 **Résultats mesurés le 2 déc. 2026, en local, sans cookies, depuis une
 IP de centre de données (yt-dlp 2026.11.23) :**
