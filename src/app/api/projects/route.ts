@@ -9,6 +9,18 @@ import { creditsForSeconds } from "../../../lib/pricing";
 // automatiquement. Affichée dans les CGU, la FAQ et le studio.
 const CLIP_RETENTION_DAYS = 7;
 
+// Titre lisible pour un projet (même règle que dans le studio) : un
+// nom de fichier brut (« macron-9-mai-2022.webm ») devient
+// « Macron 9 mai 2022 ». Les titres sans extension vidéo sont
+// laissés tels quels.
+function cleanTitle(title: string): string {
+  const m = title.match(/^(.*?)\.(mp4|webm|mov|mkv|avi|m4v|wmv|flv|3gp)$/i);
+  if (!m) return title;
+  const base = m[1].replace(/[-_]+/g, " ").trim();
+  if (!base) return title;
+  return base.charAt(0).toUpperCase() + base.slice(1);
+}
+
 // GET : mes projets (ce compte uniquement).
 export async function GET() {
   const user = await getCurrentUser();
@@ -36,6 +48,10 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     const durationSeconds = Math.round(Number(body.durationSeconds) || 0);
+    // Titre nettoyé dès la réception : en base, un projet s'appelle
+    // « Macron 9 mai 2022 », jamais « macron-9-mai-2022.webm ».
+    const incomingTitle = cleanTitle(String(body.title || "Vidéo sans titre").slice(0, 120));
+    const incomingSourceUrl = body.sourceUrl ? String(body.sourceUrl) : null;
     // Durée déclarée par le navigateur (non vérifiée côté serveur : voir
     // README) — on borne quand même : 1 s minimum, 6 h maximum.
     if (durationSeconds < 1 || durationSeconds > 6 * 60 * 60) {
@@ -66,6 +82,27 @@ export async function POST(req: Request) {
           }))
       : undefined;
     const cost = creditsForSeconds(durationSeconds);
+
+    // CORRIGÉ (2 déc. 2026) : pas de doublon. Si un projet identique
+    // existe déjà (même vidéo + même transcription : même titre nettoyé,
+    // même durée, même source, mêmes réglages), on le renvoie tel quel,
+    // sans nouveau débit et sans créer de doublon en base.
+    const candidates = await prisma.project.findMany({
+      where: { userId: user.id, durationSeconds, sourceType: body.sourceType === "youtube" ? "youtube" : "upload" },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+      include: { clips: { orderBy: { position: "asc" } } },
+    });
+    const existing = candidates.find(
+      (p) =>
+        cleanTitle(p.title) === incomingTitle &&
+        (p.sourceUrl ?? null) === incomingSourceUrl &&
+        p.clipCount === clipCount &&
+        p.clipDuration === clipDuration,
+    );
+    if (existing) {
+      return NextResponse.json({ project: existing, cost: 0, existing: true });
+    }
 
     const fresh = (await refreshMonthlyCredits(user.id)) ?? user;
     if (totalCredits(fresh) < cost) {
@@ -126,7 +163,7 @@ export async function POST(req: Request) {
         return tx.project.create({
           data: {
             userId: user.id,
-            title: String(body.title || "Vidéo sans titre").slice(0, 120),
+            title: incomingTitle,
             sourceType: body.sourceType === "youtube" ? "youtube" : "upload",
             sourceUrl: body.sourceUrl ? String(body.sourceUrl) : null,
             durationSeconds,

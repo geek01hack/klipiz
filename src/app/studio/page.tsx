@@ -11,6 +11,9 @@ type Project = {
   id: string;
   title: string;
   durationSeconds: number;
+  sourceType?: string;
+  sourceUrl?: string | null;
+  clipDuration?: string;
   clips: (Clip & { id: string; position: number })[];
 };
 
@@ -20,6 +23,35 @@ const DURATIONS = [
   { id: "30-60", label: "30-60 s" },
   { id: "60-90", label: "60-90 s" },
 ] as const;
+
+// Durées affichées avec un espace (« 213 s », jamais « 213s »).
+function formatSeconds(n: number): string {
+  return `${Math.round(n)} s`;
+}
+
+// Titre lisible pour un projet : un nom de fichier brut
+// (« macron-9-mai-2022.webm ») devient « Macron 9 mai 2022 ».
+// Les titres sans extension vidéo (ex. titres YouTube) sont laissés
+// tels quels. Le vrai nom de fichier n'est jamais modifié.
+function cleanTitle(title: string): string {
+  const m = title.match(/^(.*?)\.(mp4|webm|mov|mkv|avi|m4v|wmv|flv|3gp)$/i);
+  if (!m) return title;
+  const base = m[1].replace(/[-_]+/g, " ").trim();
+  if (!base) return title;
+  return base.charAt(0).toUpperCase() + base.slice(1);
+}
+
+// Déduplication d'affichage : deux projets identiques (même titre
+// nettoyé, même durée, même source) ne s'affichent qu'une fois.
+function dedupeProjects(list: Project[]): Project[] {
+  const seen = new Set<string>();
+  return list.filter((p) => {
+    const key = `${cleanTitle(p.title)}|${p.durationSeconds}|${p.sourceType ?? ""}|${p.sourceUrl ?? ""}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 
 export default function StudioPage() {
   const [me, setMe] = useState<any>(undefined);
@@ -45,6 +77,11 @@ export default function StudioPage() {
   const [ytDownloaded, setYtDownloaded] = useState(false);
   const [selected, setSelected] = useState(0);
   const [openedProjectId, setOpenedProjectId] = useState<string | null>(null);
+  // Transcription faite (mots horodatés ou texte collé) : sert à
+  // l'indicateur d'étapes, qui ne doit pas retomber à l'étape 1 quand
+  // on rouvre un projet (la vidéo n'est alors plus chargée, mais la
+  // transcription a bien eu lieu).
+  const [transcriptDone, setTranscriptDone] = useState(false);
   const [exporting, setExporting] = useState(false);
   // CORRIGÉ (1er déc.) : après une génération, le récapitulatif
   // « Solde après » soustrayait le coût une deuxième fois du solde déjà
@@ -69,7 +106,7 @@ export default function StudioPage() {
     const meRes = await fetch("/api/auth/me").then((r) => r.json()).catch(() => ({}));
     setMe(meRes.user ?? null);
     const pRes = await fetch("/api/projects").then((r) => r.json()).catch(() => ({}));
-    if (Array.isArray(pRes.projects)) setProjects(pRes.projects);
+    if (Array.isArray(pRes.projects)) setProjects(dedupeProjects(pRes.projects));
   }
   useEffect(() => {
     load();
@@ -93,6 +130,7 @@ export default function StudioPage() {
     setWords([]);
     setTranscriptText("");
     setClips([]);
+    setTranscriptDone(false);
     // CORRIGÉ : l'ancienne URL objet est révoquée (fuite mémoire à chaque
     // nouvel import avant ce correctif).
     if (fileUrl) URL.revokeObjectURL(fileUrl);
@@ -131,9 +169,10 @@ export default function StudioPage() {
     setBusy(true);
     try {
       const est = estimateSeconds(duration, model, /iPhone|Android/i.test(navigator.userAgent));
-      setStatus(`Transcription en cours, environ ${est} s. La première fois, la préparation prend un peu plus de temps.`);
+      setStatus(`Transcription en cours, environ ${formatSeconds(est)}. La première fois, la préparation prend un peu plus de temps.`);
       const result = await transcribeFile(file, model, (step) => setStatus(step));
       setWords(result.words);
+      setTranscriptDone(true);
       setTranscriptText(result.text);
       setStatus(`Transcription terminée (${result.words.length} mots). Ton fichier n'a jamais quitté ton appareil.`);
       const plan = buildClipPlan(duration, clipCount, clipDuration as any, result.words);
@@ -154,6 +193,7 @@ export default function StudioPage() {
       end: ((i + 1) / raw.length) * duration,
     }));
     setWords(fake);
+    setTranscriptDone(true);
     setTranscriptText(pasteText.trim());
     setClips(buildClipPlan(duration, clipCount, clipDuration as any, fake));
     setStatus("Texte utilisé comme transcription. Les sous-titres seront moins précis.");
@@ -180,6 +220,10 @@ export default function StudioPage() {
     setWords([]);
     setTranscriptText("");
     setClips(converted);
+    // Les sous-titres des clips prouvent qu'une transcription a eu lieu
+    // (sans transcription, les sous-titres sont vides) : les étapes 1, 2
+    // et 3 sont alors cochées, et l'étape en cours est la 4.
+    setTranscriptDone(converted.some((c) => c.caption && c.caption.trim().length > 0));
     setDuration(p.durationSeconds);
     setClipCount(Math.max(1, Math.min(10, converted.length)));
     if (["auto", "moins30", "30-60", "60-90"].includes((p as any).clipDuration)) {
@@ -190,7 +234,7 @@ export default function StudioPage() {
     setOpenedProjectId(p.id);
     setTab("upload");
     setError("");
-    setStatus(`Projet « ${p.title} » rouvert : ses ${converted.length} clips et leurs sous-titres sont là. Pour voir l'aperçu et exporter, importe le fichier vidéo.`);
+    setStatus(`Projet « ${cleanTitle(p.title)} » rouvert : ses ${converted.length} clips et leurs sous-titres sont là. Pour voir l'aperçu et exporter, importe le fichier vidéo.`);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -222,7 +266,7 @@ export default function StudioPage() {
     const maxClips = maxClipsFor(duration);
     if (clipCount > maxClips) {
       return setError(
-        `Impossible de faire ${clipCount} clips distincts sur une vidéo de ${duration} s (maximum : ${maxClips} clips de 5 s minimum). Choisis moins de clips, ou une vidéo plus longue. Aucun crédit n'a été débité.`,
+        `Impossible de faire ${clipCount} clips distincts sur une vidéo de ${formatSeconds(duration)} (maximum : ${maxClips} clips de 5 s minimum). Choisis moins de clips, ou une vidéo plus longue. Aucun crédit n'a été débité.`,
       );
     }
     setError("");
@@ -233,7 +277,7 @@ export default function StudioPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title: file?.name || yt?.title || "Vidéo sans titre",
+          title: file ? cleanTitle(file.name) : yt?.title || "Vidéo sans titre",
           sourceType: tab,
           sourceUrl: tab === "youtube" ? ytUrl : undefined,
           durationSeconds: duration,
@@ -247,6 +291,16 @@ export default function StudioPage() {
       if (!Array.isArray(data.project?.clips)) return setError("Génération impossible, réessaie.");
       const converted = data.project.clips.map(toClientClip).filter((c: Clip | null): c is Clip => c !== null);
       if (converted.length === 0) return setError("Génération impossible, réessaie.");
+      // Projet déjà existant : le serveur l'a renvoyé sans nouveau débit.
+      if (data.existing) {
+        setClips(converted);
+        setOpenedProjectId(data.project.id);
+        setGenSummary({ cost: 0, balanceBefore: me?.totalCredits ?? 0, duration, clipCount, clipDuration });
+        setStatus("Ce projet existe déjà : on l'a rouvert, sans nouveau débit.");
+        await load();
+        window.dispatchEvent(new Event("klipiz:credits-changed"));
+        return;
+      }
       setClips(converted);
       setOpenedProjectId(null);
       setGenSummary({ cost: data.cost, balanceBefore, duration, clipCount, clipDuration });
@@ -285,9 +339,10 @@ export default function StudioPage() {
         end: s.start + (s.dur || 1),
       }));
       setWords(ws);
+      setTranscriptDone(true);
       setTranscriptText(ws.map((w) => w.text).join(" "));
       setClips(buildClipPlan(data.durationSeconds || 0, clipCount, clipDuration as any, ws));
-      setStatus(`Vidéo trouvée : « ${data.title} », ${Math.round(data.durationSeconds)} s, avec sous-titres.`);
+      setStatus(`Vidéo trouvée : « ${data.title} », ${formatSeconds(data.durationSeconds)}, avec sous-titres.`);
     } finally {
       setBusy(false);
     }
@@ -324,6 +379,7 @@ export default function StudioPage() {
         end: s.start + (s.dur || 1),
       }));
       setWords(ws);
+      setTranscriptDone(true);
       setTranscriptText(ws.map((w) => w.text).join(" "));
       setClips(buildClipPlan(duration, clipCount, clipDuration as any, ws));
       setYtDownloaded(true);
@@ -748,7 +804,7 @@ export default function StudioPage() {
       a.download = `klipiz-clip-${i + 1}.${ext}`;
       a.click();
       setStatus(
-        `Clip exporté (${Math.round(exportSeconds)} s, ${result.hasAudio ? "avec le son" : "sans son — ta vidéo n'a pas de son"}, avec sous-titres${isFree ? ", filigrane Klipiz (compte gratuit)" : ""})${fallbackNote}.`,
+        `Clip exporté (${formatSeconds(exportSeconds)}, ${result.hasAudio ? "avec le son" : "sans son — ta vidéo n'a pas de son"}, avec sous-titres${isFree ? ", filigrane Klipiz (compte gratuit)" : ""})${fallbackNote}.`,
       );
       // Analytics (Vercel, sans cookie) : compter les exports.
       track("export", { clipSeconds: Math.round(exportSeconds), format });
@@ -782,7 +838,12 @@ export default function StudioPage() {
   }
 
   // Étape en cours dans le studio (pour l'indicateur d'étapes).
-  const step = !file && !yt ? 1 : words.length === 0 ? 2 : clips.length === 0 ? 3 : 4;
+  // Un projet rouvert compte comme une vidéo + une transcription :
+  // ses clips sont là, donc les étapes 1, 2 et 3 sont cochées et
+  // l'étape en cours est la 4 (exporter), même sans fichier chargé.
+  const hasVideo = Boolean(file || yt) || clips.length > 0;
+  const hasTranscript = transcriptDone || words.length > 0;
+  const step = clips.length > 0 ? 4 : hasTranscript ? 3 : hasVideo ? 2 : 1;
 
   const current = clips[selected];
 
@@ -796,8 +857,8 @@ export default function StudioPage() {
 
       <ol className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Étapes du studio">
         {[
-          { n: 1, label: "Ta vidéo", done: Boolean(file || yt) },
-          { n: 2, label: "Transcription", done: words.length > 0 },
+          { n: 1, label: "Ta vidéo", done: hasVideo },
+          { n: 2, label: "Transcription", done: hasTranscript },
           { n: 3, label: "Tes clips", done: clips.length > 0 },
           { n: 4, label: "Exporter", done: false },
         ].map((s) => {
@@ -870,7 +931,7 @@ export default function StudioPage() {
             </span>
             <input className="hidden" type="file" accept="video/*" onChange={(e) => onFile(e.target.files?.[0])} />
           </label>
-          {file && <p className="mt-3 text-sm">Durée : {duration} s</p>}
+          {file && <p className="mt-3 text-sm">Durée : {formatSeconds(duration)}</p>}
           {fileUrl && (
             <>
               <p className="mt-4 text-sm font-semibold">Ta vidéo source</p>
@@ -887,7 +948,7 @@ export default function StudioPage() {
           <button onClick={analyzeYoutube} disabled={busy} className="mt-3 rounded-full bg-accent px-5 py-2.5 font-bold text-accentText disabled:opacity-50">
             Analyser cette vidéo (gratuit, en test)
           </button>
-          {yt && <p className="mt-2 rounded-lg border border-accent px-4 py-3 text-sm">« {yt.title} » — {Math.round(yt.durationSeconds)} s — sous-titres : oui.</p>}
+          {yt && <p className="mt-2 rounded-lg border border-accent px-4 py-3 text-sm">« {yt.title} » — {formatSeconds(yt.durationSeconds)} — sous-titres : oui.</p>}
           {yt && workerConfigured && (
             <button onClick={downloadYoutube} disabled={busy} className="mt-3 rounded-full bg-accent px-5 py-2.5 font-bold text-accentText disabled:opacity-50">
               {ytDownloading ? "Récupération en cours…" : ytDownloaded ? "Vidéo récupérée — récupérer à nouveau" : "Récupérer la vidéo (pour exporter les clips)"}
@@ -977,14 +1038,18 @@ export default function StudioPage() {
           <div className="mt-4 rounded-lg bg-surface2 p-4 text-sm">
             <p><strong>Récapitulatif avant lancement</strong></p>
             <p>Clips demandés : {clipCount} — Durée : {DURATIONS.find((d) => d.id === clipDuration)?.label}</p>
-            <p>Durée de la vidéo : {duration} s — Coût : {cost} crédits (33 crédits = 1 minute)</p>
+            <p>Durée de la vidéo : {formatSeconds(duration)} — Coût : {cost} crédits (33 crédits = 1 minute)</p>
             {duration > 0 && clipCount > maxClipsFor(duration) && (
               <p className="mt-1 font-semibold text-coral">
-                Trop de clips pour une vidéo de {duration} s : maximum {maxClipsFor(duration)} clips. Choisis-en moins.
+                Trop de clips pour une vidéo de {formatSeconds(duration)} : maximum {maxClipsFor(duration)} clips. Choisis-en moins.
               </p>
             )}
             {genSummary && genSummary.duration === duration && genSummary.clipCount === clipCount && genSummary.clipDuration === clipDuration ? (
-              <p>Solde actuel : {Math.max(0, genSummary.balanceBefore - genSummary.cost)} crédits (déjà débité)</p>
+              genSummary.cost === 0 ? (
+                <p>Solde actuel : {genSummary.balanceBefore} crédits (aucun crédit débité — ce projet existait déjà)</p>
+              ) : (
+                <p>Solde actuel : {Math.max(0, genSummary.balanceBefore - genSummary.cost)} crédits (déjà débité)</p>
+              )
             ) : (
               <p>Solde après : {Math.max(0, me.totalCredits - cost)} crédits</p>
             )}
@@ -1016,10 +1081,10 @@ export default function StudioPage() {
                   <p className="font-display font-bold">{c.title}</p>
                   <p className="text-sm text-dim">
                     {Number.isFinite(c.start) && Number.isFinite(c.end)
-                      ? `${Math.round(c.start)} s → ${Math.round(c.end)} s`
+                      ? `${formatSeconds(c.start)} → ${formatSeconds(c.end)}`
                       : "Plage indisponible — régénère les clips."}
                   </p>
-                  <span className="mt-2 inline-flex rounded-full bg-coral px-2.5 py-1 text-xs font-bold text-white">★ {c.score}/100 — score indicatif</span>
+                  <span className="mt-2 inline-flex rounded-full bg-coral px-2.5 py-1 text-xs font-bold text-white">★ {c.score}/100</span>
                 </button>
               ))}
             </div>
@@ -1093,12 +1158,12 @@ export default function StudioPage() {
                   }`}
                 >
                   <span className="flex flex-wrap items-baseline justify-between gap-2">
-                    <strong>{p.title}</strong>
+                    <strong>{cleanTitle(p.title)}</strong>
                     <span className="text-xs font-semibold text-accent">
                       {openedProjectId === p.id ? "Ouvert" : "Rouvrir →"}
                     </span>
                   </span>
-                  <span className="mt-1 block text-dim">{p.durationSeconds} s — {p.clips.length} clips</span>
+                  <span className="mt-1 block text-dim">{formatSeconds(p.durationSeconds)} — {p.clips.length} clips</span>
                 </button>
               </li>
             ))}
