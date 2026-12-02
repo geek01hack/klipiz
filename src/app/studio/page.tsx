@@ -321,9 +321,12 @@ export default function StudioPage() {
     setExporting(true);
     setError("");
     try {
+      // Export 1080p (2 déc. 2026) : canvas 1080×1920, vertical 9:16
+      // pleine HD. Toutes les coordonnées de dessin sont doublées par
+      // rapport à l'ancien 540×960.
       const canvas = document.createElement("canvas");
-      canvas.width = 540;
-      canvas.height = 960;
+      canvas.width = 1080;
+      canvas.height = 1920;
       const ctx = canvas.getContext("2d")!;
       const canvasStream = canvas.captureStream(30);
       // CORRIGÉ (2 déc. 2026) : l'export était MUET. MediaRecorder
@@ -401,12 +404,12 @@ export default function StudioPage() {
         // payants exportent sans filigrane.
         if (isFree) {
           ctx.fillStyle = "rgba(255,255,255,0.55)";
-          ctx.font = "bold 22px system-ui, sans-serif";
+          ctx.font = "bold 44px system-ui, sans-serif";
           ctx.textAlign = "right";
-          ctx.fillText("Klipiz", 520, 40);
+          ctx.fillText("Klipiz", 1040, 80);
         }
         ctx.fillStyle = "rgba(0,0,0,0.55)";
-        ctx.fillRect(20, 780, 500, 110);
+        ctx.fillRect(40, 1560, 1000, 220);
         ctx.textAlign = "center";
         if (clipWords.length > 0) {
           // Mot à mot : le mot en cours est en jaune, les autres en blanc.
@@ -419,24 +422,24 @@ export default function StudioPage() {
           // Fenêtre de quelques mots autour du mot actif, réduite si trop large.
           let from = Math.max(0, active - 1);
           let to = Math.min(clipWords.length, active + 4);
-          ctx.font = "bold 30px system-ui, sans-serif";
+          ctx.font = "bold 60px system-ui, sans-serif";
           const measure = (a: number, b: number) =>
-            clipWords.slice(a, b).reduce((sum, w) => sum + ctx.measureText(w.text).width + 12, -12);
-          while (to - from > 1 && measure(from, to) > 460) to -= 1;
-          while (to - from > 1 && measure(from, to) > 460) from += 1;
-          let x = 270 - measure(from, to) / 2;
+            clipWords.slice(a, b).reduce((sum, w) => sum + ctx.measureText(w.text).width + 24, -24);
+          while (to - from > 1 && measure(from, to) > 920) to -= 1;
+          while (to - from > 1 && measure(from, to) > 920) from += 1;
+          let x = 540 - measure(from, to) / 2;
           ctx.textAlign = "left";
           for (let k = from; k < to; k++) {
             const w = clipWords[k];
             ctx.fillStyle = k === active ? "#ffc800" : "#fff";
-            ctx.fillText(w.text, x, 845);
-            x += ctx.measureText(w.text).width + 12;
+            ctx.fillText(w.text, x, 1690);
+            x += ctx.measureText(w.text).width + 24;
           }
         } else {
           ctx.fillStyle = "#fff";
-          ctx.font = "bold 30px system-ui, sans-serif";
+          ctx.font = "bold 60px system-ui, sans-serif";
           const text = (clip.caption || clip.title).slice(0, 90);
-          ctx.fillText(text, 270, 845, 480);
+          ctx.fillText(text, 540, 1690, 960);
         }
       };
       const timer = setInterval(draw, 1000 / 30);
@@ -455,7 +458,7 @@ export default function StudioPage() {
       a.download = `klipiz-clip-${i + 1}.webm`;
       a.click();
       setStatus(
-        `Clip exporté en WebM 9:16 (${Math.round(exportSeconds)} s, ${hasAudio ? "avec le son de la vidéo" : "sans son — la vidéo source n'a pas de piste audio"}, avec sous-titres incrustés mot à mot${isFree ? ", filigrane Klipiz (compte gratuit)" : ""}).`,
+        `Clip exporté en WebM 9:16 1080×1920 (${Math.round(exportSeconds)} s, ${hasAudio ? "avec le son de la vidéo" : "sans son — la vidéo source n'a pas de piste audio"}, avec sous-titres incrustés mot à mot${isFree ? ", filigrane Klipiz (compte gratuit)" : ""}).`,
       );
     } catch (e: any) {
       setError(`Export impossible : ${e?.message || "erreur inconnue"}.`);
@@ -648,7 +651,7 @@ export default function StudioPage() {
                   <textarea className="mt-1 w-full rounded-lg border border-border bg-surface2 px-3 py-2.5 text-sm" rows={3} value={current.caption || current.title} onChange={(e) => updateCaption(selected, e.target.value)} />
                 </label>
                 <button onClick={() => exportClip(selected)} disabled={exporting || !fileUrl} className="mt-3 w-full rounded-full bg-text px-4 py-2.5 font-bold text-bg disabled:opacity-40">
-                  {exporting ? "Export…" : "Exporter ce clip en WebM 9:16"}
+                  {exporting ? "Export…" : "Exporter ce clip en WebM 9:16 1080p"}
                 </button>
                 <p className="mt-2 text-xs text-dim">
                   Export WebM 9:16, clip entier, avec le son de la vidéo source quand elle en a une. Sous-titres mot à mot quand la transcription Whisper est disponible ; pour une vidéo YouTube, les sous-titres suivent les segments de sous-titres YouTube, affichés segment par segment

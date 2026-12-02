@@ -307,8 +307,8 @@ src/app/api/saspay/      # checkout, confirm (vérification serveur), webhook
   payants gardent « / mois ». Les crédits d'essai ne se réinitialisent
   jamais (`src/lib/auth.ts`).
 - Export : plus de limite de 15 s, le clip entier est exporté en WebM
-  9:16 (540×960, MediaRecorder du navigateur — pas de MP4 1080p, le
-  navigateur ne le garantit pas). Sous-titres mot à mot dans l'export
+  9:16 1080×1920 (MediaRecorder du navigateur — WebM seulement, pas de
+  MP4, le navigateur ne le garantit pas). Sous-titres mot à mot dans l'export
   quand les horodatages existent (mot en cours en jaune), sinon la ligne
   entière. Filigrane « Klipiz » discret sur l'export des comptes
   gratuits seulement, jamais pour les plans payants.
@@ -324,5 +324,5 @@ src/app/api/saspay/      # checkout, confirm (vérification serveur), webhook
   que le téléchargement est possible quand le worker est configuré.
 - `tsconfig.tsbuildinfo` retiré du suivi git et ajouté au `.gitignore`.
 - Documents alignés sur la réalité : PRD et cahier de charge disent
-  désormais WebM (pas MP4 1080p), filigrane sur l'essai gratuit, et
+  désormais WebM 1080×1920 (pas MP4), filigrane sur l'essai gratuit, et
   traduction / doublage / publication directe en V2 (pas en V1).

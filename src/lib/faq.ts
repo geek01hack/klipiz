@@ -50,7 +50,7 @@ export const FAQS: FaqItem[] = [
   },
   {
     q: "Dans quel format sont exportés les clips ?",
-    a: "En WebM vertical 9:16 (540×960), avec le son de la vidéo source quand elle en a une, et les sous-titres incrustés. Pour une vidéo importée et transcrite avec Whisper, les sous-titres sont mot à mot (le mot en cours est surligné). Pour une vidéo YouTube, les sous-titres viennent des segments de sous-titres YouTube : l'export les affiche segment par segment, pas mot à mot. Le clip entier est exporté, sans limite de durée. Les comptes gratuits exportent avec un filigrane discret « Klipiz » ; les plans payants exportent sans filigrane.",
+    a: "En WebM vertical 9:16 (1080×1920), avec le son de la vidéo source quand elle en a une, et les sous-titres incrustés. Pour une vidéo importée et transcrite avec Whisper, les sous-titres sont mot à mot (le mot en cours est surligné). Pour une vidéo YouTube, les sous-titres viennent des segments de sous-titres YouTube : l'export les affiche segment par segment, pas mot à mot. Le clip entier est exporté, sans limite de durée. Les comptes gratuits exportent avec un filigrane discret « Klipiz » ; les plans payants exportent sans filigrane.",
   },
   {
     q: "Mes vidéos sont-elles gardées ?",

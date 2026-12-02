@@ -63,12 +63,12 @@ const STEPS = [
   {
     n: "3",
     title: "Tu exportes",
-    text: "Des clips 9:16, sous-titrés mot à mot, à télécharger et à publier.",
+    text: "Des clips 9:16 en 1080p, sous-titrés mot à mot, à télécharger et à publier.",
   },
 ];
 
 const FEATURES = [
-  "Découpe en clips verticaux 9:16, prêts pour TikTok, Reels et Shorts.",
+  "Découpe en clips verticaux 9:16 en 1080p, prêts pour TikTok, Reels et Shorts.",
   "Sous-titres animés mot à mot, en français, modifiables.",
   "Transcription gratuite dans le navigateur, sans API payante.",
   "Analyse YouTube gratuite, à partir des sous-titres déjà présents.",
