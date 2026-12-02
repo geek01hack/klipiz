@@ -131,21 +131,55 @@ function checkSecret(req) {
   return typeof key === "string" && key.length > 0 && key === SHARED_SECRET;
 }
 
-/** Télécharge la vidéo en mp4 (720p max) dans un fichier temporaire.
- * En cas de blocage anti-robot, on réessaie UNE fois avec le client
- * lecteur « android » de YouTube (parfois moins bloqué que le client web
- * par défaut sur une IP de serveur). Vérifié le 2 déc. 2026 depuis une
- * IP de centre de données : les clients web, android, ios et tv sont
- * TOUS bloqués sans cookies — le réessai n'est donc pas une garantie,
- * juste une deuxième chance quand l'IP n'est que partiellement marquée.
- * Sans cookies, le téléchargement reste fragile : le vrai repli est
- * l'import du fichier depuis YouTube Studio (voir le message d'erreur). */
-function downloadVideo(videoId, attempt = 0) {
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// Stratégie multi-clients, façon savefrom.net : YouTube sert la vidéo
+// différemment selon le « player client » demandé (web, application
+// Android, iOS, TV…). Sur une IP de serveur, le client web est presque
+// toujours bloqué par l'anti-robot, mais un autre client passe parfois :
+// on les essaie donc successivement et on garde le premier qui réussit.
+// Vérifié le 2 déc. 2026 depuis une IP de centre de données, sans
+// cookies : web, android, ios et tv sont TOUS bloqués la plupart du
+// temps — le multi-clients augmente les chances, ce n'est pas une
+// garantie. Sans cookies, le téléchargement reste fragile : le vrai
+// repli est l'import du fichier depuis YouTube Studio.
+const PLAYER_CLIENTS = ["web", "android", "ios", "tv", "web_embedded", "mweb"];
+const ATTEMPT_TIMEOUT_MS = 90 * 1000; // max par tentative (client)
+const ATTEMPT_DELAY_MS = 2000; // pause entre deux clients, pour ne pas marteler YouTube
+
+/** Classe une erreur yt-dlp (lue sur stderr) :
+ * - « antibot » / « retry » : on peut essayer le client suivant ;
+ * - « fatal » : on arrête tout de suite ;
+ * - « timeout » : tentative trop lente, on peut essayer le client suivant. */
+function classifyYtDlpError(stderrText, killed) {
+  if (killed) return { kind: "timeout", message: "Téléchargement trop long (plus de 5 minutes) : vidéo trop lourde ou connexion trop lente." };
+  if (/Sign in to confirm|not a bot|cookies-from-browser|Verify you are a human/i.test(stderrText)) {
+    return { kind: "antibot" };
+  }
+  // Autres formes de blocage / réponse YouTube incomplète : le client
+  // suivant a parfois plus de chance (vérifié le 2 déc. 2026 : le
+  // client web répond « The page needs to be reloaded » alors que le
+  // client android passe sur la même IP, sans cookies).
+  if (/The page needs to be reloaded|Requested format is not available|No video formats found|extractor error|Unable to extract|Failed to extract|HTTP Error 429|Too Many Requests|Connection reset|timed out|Temporary failure/i.test(stderrText)) {
+    return { kind: "retry" };
+  }
+  if (/File is larger|exceeds the limit/i.test(stderrText)) {
+    return { kind: "fatal", message: "Vidéo trop lourde (limite : 500 Mo)." };
+  }
+  if (/match-filter|longer than/i.test(stderrText)) {
+    return { kind: "fatal", message: "Vidéo trop longue (limite : 2 heures)." };
+  }
+  if (/Private video|Video unavailable|This video is unavailable|age.?restricted|Sign in to confirm your age/i.test(stderrText)) {
+    return { kind: "fatal", message: "Vidéo introuvable, privée ou non disponible." };
+  }
+  return { kind: "fatal", message: "Vidéo introuvable, privée ou non téléchargeable. Vérifie l'URL et les droits de la vidéo." };
+}
+
+/** Une tentative de téléchargement avec UN client YouTube précis. */
+function downloadOnce(videoId, client, tmpFile, timeoutMs) {
   return new Promise((resolve, reject) => {
-    const tmpFile = path.join(
-      os.tmpdir(),
-      `klipiz-${videoId}-${crypto.randomBytes(8).toString("hex")}.mp4`,
-    );
     const url = `https://www.youtube.com/watch?v=${videoId}`;
     const args = [
       "--no-playlist",
@@ -154,8 +188,8 @@ function downloadVideo(videoId, attempt = 0) {
       // Cookies YouTube optionnels (voir setupCookies) : quand ils sont
       // configurés, yt-dlp les envoie et YouTube bloque moins souvent.
       ...(cookiesConfigured ? ["--cookies", cookiesPath] : []),
-      // 2e tentative (attempt 1) : client lecteur android.
-      ...(attempt === 1 ? ["--extractor-args", "youtube:player_client=android"] : []),
+      "--extractor-args",
+      `youtube:player_client=${client}`,
       // Reprises en cas d'erreur réseau passagère (pas du blocage anti-robot).
       "--retries",
       "2",
@@ -181,47 +215,32 @@ function downloadVideo(videoId, attempt = 0) {
     // contient la ligne de commande (donc « --max-filesize »), ce qui
     // fausserait la détection.
     let stderrText = "";
-    const child = execFile(YTDLP_BIN, args, { timeout: DOWNLOAD_TIMEOUT_MS }, (err) => {
+    const child = execFile(YTDLP_BIN, args, { timeout: timeoutMs }, (err) => {
       if (err) {
         fs.unlink(tmpFile, () => undefined);
-        if (err.killed) {
-          return reject(new Error("Téléchargement trop long (plus de 5 minutes) : vidéo trop lourde ou connexion trop lente."));
-        }
-        if (/Sign in to confirm|not a bot|cookies-from-browser/i.test(stderrText)) {
-          if (attempt === 0) {
-            // 2e chance : on réessaie une fois avec le client android.
-            log("[yt-dlp]", videoId, "anti-robot sur le client web, nouvel essai avec le client android");
-            fs.unlink(tmpFile, () => undefined);
-            return downloadVideo(videoId, 1).then(resolve, reject);
-          }
-          if (cookiesConfigured) {
-            return reject(new Error("YouTube demande une vérification anti-robot même avec les cookies configurés sur ce serveur : cette vidéo ne peut pas être téléchargée ici. Essaie ta propre vidéo importée depuis YouTube Studio."));
-          }
-          return reject(new Error("YouTube demande une vérification anti-robot sur ce serveur : cette vidéo ne peut pas être téléchargée sans cookies. Essaie ta propre vidéo importée depuis YouTube Studio."));
-        }
-        if (/File is larger|exceeds the limit/i.test(stderrText)) {
-          return reject(new Error("Vidéo trop lourde (limite : 500 Mo)."));
-        }
-        if (/match-filter|longer than/i.test(stderrText)) {
-          return reject(new Error("Vidéo trop longue (limite : 2 heures)."));
-        }
-        if (/Private video|Video unavailable|This video is unavailable/i.test(stderrText)) {
-          return reject(new Error("Vidéo introuvable, privée ou non disponible."));
-        }
-        return reject(new Error("Vidéo introuvable, privée ou non téléchargeable. Vérifie l'URL et les droits de la vidéo."));
+        const classified = classifyYtDlpError(stderrText, Boolean(err.killed));
+        const error = new Error(classified.message || "Blocage anti-robot YouTube.");
+        error.kind = classified.kind;
+        return reject(error);
       }
       fs.stat(tmpFile, (statErr, stat) => {
         if (statErr || !stat) {
           fs.unlink(tmpFile, () => undefined);
-          return reject(new Error("Téléchargement terminé mais fichier introuvable côté serveur."));
+          const error = new Error("Téléchargement terminé mais fichier introuvable côté serveur.");
+          error.kind = "fatal";
+          return reject(error);
         }
         if (stat.size > MAX_BYTES) {
           fs.unlink(tmpFile, () => undefined);
-          return reject(new Error("Vidéo trop lourde (limite : 500 Mo)."));
+          const error = new Error("Vidéo trop lourde (limite : 500 Mo).");
+          error.kind = "fatal";
+          return reject(error);
         }
         if (stat.size === 0) {
           fs.unlink(tmpFile, () => undefined);
-          return reject(new Error("Téléchargement vide : la vidéo n'a pas pu être récupérée."));
+          const error = new Error("Téléchargement vide : la vidéo n'a pas pu être récupérée.");
+          error.kind = "fatal";
+          return reject(error);
         }
         resolve({ tmpFile, size: stat.size });
       });
@@ -233,10 +252,132 @@ function downloadVideo(videoId, attempt = 0) {
         stderrText += d.toString();
       });
       child.on("close", () => {
-        if (stderrText.trim()) log("[yt-dlp]", videoId, stderrText.trim().slice(0, 500));
+        if (stderrText.trim()) log("[yt-dlp]", videoId, client, stderrText.trim().slice(0, 500));
       });
     }
   });
+}
+
+/** Télécharge la vidéo en mp4 (720p max) dans un fichier temporaire,
+ * en essayant les clients YouTube successivement jusqu'au premier succès.
+ * Durée totale plafonnée à 5 minutes, quel que soit le nombre de
+ * tentatives. Sans cookies, le téléchargement reste fragile : le vrai
+ * repli est l'import du fichier depuis YouTube Studio (voir le message
+ * d'erreur). */
+async function downloadVideo(videoId) {
+  const startedAt = Date.now();
+  const tmpFile = path.join(
+    os.tmpdir(),
+    `klipiz-${videoId}-${crypto.randomBytes(8).toString("hex")}.mp4`,
+  );
+  let lastError = null;
+  for (let i = 0; i < PLAYER_CLIENTS.length; i += 1) {
+    const client = PLAYER_CLIENTS[i];
+    const remaining = DOWNLOAD_TIMEOUT_MS - (Date.now() - startedAt);
+    if (remaining <= 0) {
+      fs.unlink(tmpFile, () => undefined);
+      throw new Error("Téléchargement trop long (plus de 5 minutes) : vidéo trop lourde ou connexion trop lente.");
+    }
+    if (i > 0) {
+      log("[yt-dlp]", videoId, `client ${client} : nouvel essai (après ${PLAYER_CLIENTS[i - 1]})`);
+      await sleep(ATTEMPT_DELAY_MS);
+    } else {
+      log("[yt-dlp]", videoId, `téléchargement, client ${client}`);
+    }
+    try {
+      return await downloadOnce(videoId, client, tmpFile, Math.min(ATTEMPT_TIMEOUT_MS, remaining));
+    } catch (e) {
+      lastError = e;
+      // Blocage anti-robot (ou tentative trop lente, ou réponse YouTube
+      // incomplète) : on essaie le client suivant. Toute autre erreur
+      // est définitive.
+      if (e.kind === "antibot" || e.kind === "timeout" || e.kind === "retry") continue;
+      fs.unlink(tmpFile, () => undefined);
+      throw e;
+    }
+  }
+  fs.unlink(tmpFile, () => undefined);
+  if (lastError && lastError.kind === "timeout") {
+    throw new Error("Téléchargement trop long (plus de 5 minutes) : vidéo trop lourde ou connexion trop lente.");
+  }
+  if (cookiesConfigured) {
+    throw new Error("YouTube demande une vérification anti-robot même avec les cookies configurés sur ce serveur : cette vidéo ne peut pas être téléchargée ici. Essaie ta propre vidéo importée depuis YouTube Studio.");
+  }
+  throw new Error("YouTube demande une vérification anti-robot sur ce serveur : cette vidéo ne peut pas être téléchargée sans cookies. Essaie ta propre vidéo importée depuis YouTube Studio.");
+}
+
+/** Renvoie les infos d'une vidéo (titre, durée, formats ≤ 720p) sans la
+ * télécharger. Même stratégie multi-clients que le téléchargement, mais
+ * limitée aux 3 premiers clients pour rester rapide. */
+async function fetchFormats(videoId) {
+  const url = `https://www.youtube.com/watch?v=${videoId}`;
+  const clients = PLAYER_CLIENTS.slice(0, 3);
+  let lastAntibot = false;
+  for (const client of clients) {
+    const result = await new Promise((resolve) => {
+      const args = [
+        "--no-playlist",
+        "--no-warnings",
+        "--no-progress",
+        ...(cookiesConfigured ? ["--cookies", cookiesPath] : []),
+        "--extractor-args",
+        `youtube:player_client=${client}`,
+        "--socket-timeout",
+        "30",
+        "-J",
+        url,
+      ];
+      execFile(YTDLP_BIN, args, { timeout: 60 * 1000, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
+        if (err) {
+          const classified = classifyYtDlpError(String(stderr || ""), Boolean(err.killed));
+          return resolve({ error: classified });
+        }
+        try {
+          return resolve({ info: JSON.parse(String(stdout || "{}")) });
+        } catch {
+          return resolve({ error: { kind: "fatal", message: "Réponse YouTube illisible." } });
+        }
+      });
+    });
+    if (result.info) {
+      const info = result.info;
+      const formats = (info.formats || [])
+        .filter((f) => {
+          // Vidéo ≤ 720p (mp4/webm) ou audio seul.
+          if (f.vcodec && f.vcodec !== "none" && f.height) return f.height <= 720;
+          return f.acodec && f.acodec !== "none" && (!f.vcodec || f.vcodec === "none");
+        })
+        .map((f) => ({
+          format_id: f.format_id,
+          ext: f.ext,
+          height: f.height || null,
+          width: f.width || null,
+          fps: f.fps || null,
+          filesize: f.filesize || null,
+          filesize_approx: f.filesize_approx || null,
+          vcodec: f.vcodec || null,
+          acodec: f.acodec || null,
+          note: f.format_note || null,
+        }));
+      return {
+        videoId,
+        title: info.title || null,
+        duration: info.duration || null,
+        uploader: info.uploader || null,
+        formats,
+      };
+    }
+    if (result.error && (result.error.kind === "antibot" || result.error.kind === "retry")) {
+      lastAntibot = true;
+      log("[yt-dlp]", videoId, `formats : blocage sur le client ${client}, essai suivant`);
+      continue;
+    }
+    throw new Error((result.error && result.error.message) || "Vidéo introuvable ou non disponible.");
+  }
+  if (lastAntibot) {
+    throw new Error("YouTube demande une vérification anti-robot sur ce serveur : les formats ne peuvent pas être listés sans cookies.");
+  }
+  throw new Error("Vidéo introuvable ou non disponible.");
 }
 
 const server = http.createServer(async (req, res) => {
@@ -250,7 +391,35 @@ const server = http.createServer(async (req, res) => {
         activeDownloads,
         // Booléen seulement : aucun contenu de cookie n'est exposé.
         cookiesConfigured,
+        // Clients YouTube essayés successivement (façon savefrom).
+        playerClients: PLAYER_CLIENTS,
       });
+    }
+
+    if (req.method === "POST" && req.url === "/formats") {
+      if (!checkSecret(req)) {
+        return sendJson(res, 401, { error: "Clé du worker invalide." });
+      }
+      let body;
+      try {
+        body = await readJsonBody(req);
+      } catch (e) {
+        return sendJson(res, 400, { error: e.message || "Requête invalide." });
+      }
+      const videoId = String(body.videoId || "").trim();
+      if (!VIDEO_ID_RE.test(videoId)) {
+        return sendJson(res, 400, { error: "ID vidéo YouTube invalide (11 caractères attendus)." });
+      }
+      if (!ytDlpVersion) {
+        return sendJson(res, 503, { error: "yt-dlp n'est pas installé sur ce worker." });
+      }
+      try {
+        const info = await fetchFormats(videoId);
+        return sendJson(res, 200, info);
+      } catch (e) {
+        log("[formats] échec", videoId, e.message);
+        return sendJson(res, 422, { error: e.message || "Formats indisponibles." });
+      }
     }
 
     if (req.method === "POST" && req.url === "/download") {

@@ -12,9 +12,13 @@ Railway ou Render, et l'app l'appelle via `YTDLP_SERVICE_URL`.
 
 ## Endpoints
 
-- `GET /health` → `{ ok, service, ytDlp, ffmpeg, activeDownloads }`
+- `GET /health` → `{ ok, service, ytDlp, ffmpeg, activeDownloads, cookiesConfigured, playerClients }`
 - `POST /download` `{ "videoId": "dQw4w9WgXcQ" }` → le fichier mp4 en
   streaming (`Content-Type: video/mp4`).
+- `POST /formats` `{ "videoId": "dQw4w9WgXcQ" }` → `{ videoId, title,
+  duration, uploader, formats: [{ format_id, ext, height, width, fps,
+  filesize, filesize_approx, vcodec, acodec, note }] }` (vidéo ≤ 720p
+  et audio seul, sans télécharger la vidéo).
 
 Limites appliquées par le worker : ID vidéo validé (11 caractères),
 pas de playlist, durée max 2 h, taille max 500 Mo, 720p max, 2
@@ -31,15 +35,52 @@ shell : yt-dlp est lancé avec `execFile` (arguments, pas de shell).
 | `YTDLP_COOKIES_B64` | Non | Contenu base64 d'un fichier `cookies.txt` (format Netscape, voir ci-dessous). Le worker le décode au démarrage dans un fichier temporaire en mode 0600. |
 | `YTDLP_COOKIES_FILE` | Non | Chemin d'un fichier `cookies.txt` déjà présent sur le serveur (ex. Secret File Render). Prioritaire sur `YTDLP_COOKIES_B64` s'il existe. |
 
+## Stratégie multi-clients (façon savefrom.net)
+
+YouTube sert la vidéo différemment selon le « player client » demandé
+(web, application Android, iOS, TV…). Sur une IP de serveur, le client
+web est presque toujours bloqué par l'anti-robot, mais un autre client
+passe parfois : le worker les essaie donc successivement, dans l'ordre
+`web, android, ios, tv, web_embedded, mweb`, avec 2 s de pause entre
+deux essais, et garde le premier qui réussit. Une tentative est limitée
+à 90 s ; la durée totale d'un téléchargement reste plafonnée à 5 min.
+Seuls les blocages (anti-robot, page à recharger, format indisponible,
+« No video formats found », erreur d'extracteur, 429) déclenchent
+l'essai du client suivant ; une vidéo privée, trop longue ou trop
+lourde arrête tout de suite.
+
+**Résultats mesurés le 2 déc. 2026, en local, sans cookies, depuis une
+IP de centre de données (yt-dlp 2026.11.23) :**
+- « Rick Astley - Never Gonna Give You Up » (213 s) : **réussi** —
+  client web bloqué (« Requested format is not available »), client
+  android OK en ~13 s, 11,3 Mo, mp4 640×360 h264+aac.
+- « Me at the zoo » (19 s) : **réussi** au 2e test — client web bloqué
+  (« The page needs to be reloaded »), client android OK, 0,6 Mo,
+  320×240. Au 1er test, le client android avait répondu « No video
+  formats found » (réponse YouTube incomplète, transitoire) : ce cas
+  est maintenant traité comme un blocage, donc comme un nouvel essai.
+- « Adresse aux Français » (221 s) : **réussi** — web bloqué, android
+  OK, 9,0 Mo.
+- `/formats` sur les mêmes vidéos : titre, durée et formats renvoyés
+  (via le client android quand le web est bloqué).
+- **Limite honnête :** quand c'est le client android qui passe, il
+  n'expose souvent qu'un seul format combiné (360p pour Rick Astley,
+  240p pour « Me at the zoo ») — le fichier est donc en 360p max dans
+  ce cas, pas en 720p, même si la vidéo existe en 720p sur YouTube. Le
+  720p ne revient que si un client qui l'expose (web, ios, tv) passe.
+  Sans cookies, le téléchargement reste fragile : 3 vidéos sur 3 ont
+  fini par passer ce jour-là, mais YouTube peut rebloquer demain, et le
+  vrai repli reste l'import du fichier depuis YouTube Studio.
+
 ## Cookies YouTube (optionnel, anti-robot)
 
 YouTube bloque parfois les téléchargements depuis l'IP d'un serveur
 (« Sign in to confirm you're not a bot ») : ça a marché un matin, puis
 bloqué l'après-midi, sur le même serveur. Depuis le 2 déc. 2026, le
-worker réessaie UNE fois avec le client lecteur « android » quand le
-client web est bloqué : vérifié en local, ce réessai réussit parfois
-(1 succès sur 2 essais sur une IP de centre de données, les clients
-web, android, ios et tv étant tous bloqués sans cookies sur cette IP).
+worker essaie successivement les clients `web, android, ios, tv,
+web_embedded, mweb` quand un client est bloqué (voir « Stratégie
+multi-clients » ci-dessus) : vérifié en local, 3 vidéos sur 3 ont fini
+par passer sans cookies ce jour-là (toutes via le client android).
 Ce n'est donc pas une garantie : sans cookies, le téléchargement reste
 fragile, et le vrai repli est l'import du fichier depuis YouTube
 Studio (le studio affiche les étapes quand le téléchargement échoue).
@@ -111,6 +152,10 @@ curl -X POST http://localhost:3001/download \
   -H 'Content-Type: application/json' \
   -d '{"videoId":"jNQXAC9IVRw"}' -o /tmp/test.mp4
 ls -lh /tmp/test.mp4
+# Formats disponibles, sans télécharger :
+curl -X POST http://localhost:3001/formats \
+  -H 'Content-Type: application/json' \
+  -d '{"videoId":"dQw4w9WgXcQ"}'
 ```
 
 ## Limite honnête
