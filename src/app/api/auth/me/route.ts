@@ -8,6 +8,7 @@ export async function GET() {
   return NextResponse.json({
     user: {
       email: fresh.email,
+      emailVerified: Boolean(fresh.emailVerifiedAt),
       plan: fresh.plan,
       creditsMonthly: fresh.creditsMonthly,
       creditsPurchased: fresh.creditsPurchased,

@@ -8,6 +8,8 @@ export default function ComptePage() {
   const [me, setMe] = useState<any>(null);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [verifyMsg, setVerifyMsg] = useState("");
+  const [verifyBusy, setVerifyBusy] = useState(false);
   // CORRIGÉ (1er déc.) : vrai état du mode démo, lu côté serveur
   // (GET /api/credits). Avant, le texte ci-dessous parlait de
   // DEMO_MODE=true en dur, même en production où la démo est refusée.
@@ -93,6 +95,16 @@ export default function ComptePage() {
     window.dispatchEvent(new Event("klipiz:credits-changed"));
   }
 
+  async function resendVerification() {
+    setVerifyBusy(true);
+    setVerifyMsg("");
+    const res = await fetch("/api/auth/resend-verification", { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    setVerifyBusy(false);
+    setVerifyMsg(data.message || data.error || "");
+    await load();
+  }
+
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
     // Efface aussi la session NextAuth (connexion Google).
@@ -119,6 +131,24 @@ export default function ComptePage() {
         <button onClick={logout} className="rounded-full border border-border px-4 py-2 text-sm font-semibold text-dim">Se déconnecter</button>
       </div>
       <p className="mt-2 text-sm text-dim">Email : <span className="font-semibold text-text">{me.email}</span></p>
+      {/* Vérification d'e-mail : informative seulement — un compte non
+          vérifié peut toujours utiliser Klipiz. */}
+      {me.emailVerified === false && (
+        <div className="mt-4 rounded-[14px] border border-coral bg-surface p-5">
+          <p className="font-bold">Ton e-mail n&apos;est pas vérifié</p>
+          <p className="mt-1 text-sm">
+            On t&apos;a envoyé un e-mail de vérification à ton inscription. Vérifie ta boîte de réception (et les spams).
+            Sans vérification, ton compte marche normalement — mais confirme ton adresse pour être sûr de recevoir nos messages importants.
+          </p>
+          <button onClick={resendVerification} disabled={verifyBusy} className="mt-3 rounded-full bg-accent px-4 py-2 text-sm font-bold text-accentText disabled:opacity-50">
+            {verifyBusy ? "Envoi…" : "Renvoyer l'e-mail de vérification"}
+          </button>
+          {verifyMsg && <p className="mt-2 text-sm">{verifyMsg}</p>}
+        </div>
+      )}
+      {me.emailVerified === true && (
+        <p className="mt-2 text-sm text-dim">E-mail vérifié ✓</p>
+      )}
       <div className="mt-4 rounded-[14px] border border-border bg-surface p-5">
         <p className="font-bold">Crédits épuisés ?</p>
         <p className="mt-1 text-sm">

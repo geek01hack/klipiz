@@ -27,10 +27,17 @@ model User {
   creditsResetAt   DateTime  @default(now())
   // Crédits achetés en pack : n'expirent jamais.
   creditsPurchased Int       @default(0)
+  // E-mail vérifié (lien de vérification cliqué). Un compte Google est
+  // vérifié dès sa création (Google a déjà vérifié l'adresse). Un compte
+  // peut toujours se connecter sans vérification : la vérification ne
+  // bloque pas l'accès, elle est affichée dans /compte.
+  emailVerifiedAt DateTime?
   createdAt        DateTime  @default(now())
   sessions         Session[]
   projects         Project[]
   payments         Payment[]
+  emailVerificationTokens EmailVerificationToken[]
+  passwordResetTokens     PasswordResetToken[]
 
   @@map("users")
 }
@@ -45,6 +52,35 @@ model Session {
   createdAt DateTime @default(now())
 
   @@map("sessions")
+}
+
+// Jeton de vérification d'e-mail (lien /verifier-email?token=...).
+// Valable 24 h. Seul le hash est stocké, jamais le jeton en clair.
+model EmailVerificationToken {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@map("email_verification_tokens")
+}
+
+// Jeton de réinitialisation du mot de passe
+// (lien /reinitialiser-mot-de-passe?token=...).
+// Valable 1 h, usage unique (usedAt rempli à la réinitialisation).
+// Seul le hash est stocké, jamais le jeton en clair.
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@map("password_reset_tokens")
 }
 
 model Project {
@@ -99,4 +135,21 @@ model Payment {
   paidAt              DateTime?
 
   @@map("payments")
+}
+
+// Erreur client ou serveur, enregistrée par /api/error-log (voir
+// src/components/ErrorReporter.tsx). Aucune donnée personnelle : pas
+// d'IP, pas d'email, pas d'identifiant utilisateur, juste le message,
+// l'URL de la page et la trace technique. Sert à voir ce qui casse en
+// production sans service tiers. Les lignes se consultent sur
+// /admin-stats (compte admin uniquement).
+model ErrorLog {
+  id        String   @id @default(cuid())
+  source    String   @default("client") // client | server
+  message   String
+  url       String?
+  stack     String?
+  createdAt DateTime @default(now())
+
+  @@map("error_logs")
 }

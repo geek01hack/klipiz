@@ -13,6 +13,14 @@ prêts à publier. Pour créateurs et formateurs.
 - Comptes séparés : inscription / connexion par email et mot de passe (hashé),
   session par token (seul le hash SHA-256 est stocké), chaque compte a son
   propre solde et ses propres projets.
+- E-mail : vérification d'adresse (lien valable 24 h, envoyé à l'inscription,
+  non bloquant — le compte marche même sans vérification, /compte affiche
+  « e-mail non vérifié » avec un bouton « renvoyer »), mot de passe oublié
+  (lien valable 1 h, usage unique, la réponse ne révèle jamais si l'adresse
+  existe), envoi via Resend (voir ci-dessous). Rate limiting en mémoire :
+  login 10 tentatives / 15 min par e-mail + IP, inscription 5 / heure par IP,
+  mot de passe oublié 5 / heure par e-mail, renvoi de vérification 5 / heure
+  par compte (429 en français au-delà).
 - Studio : import d'un fichier vidéo ou URL YouTube, choix du nombre de clips
   de 1 à 10 (défaut 5) et de la durée (Auto, <30 s, 30-60 s, 60-90 s),
   prévisualisation 9:16, édition des sous-titres, export WebM avec sous-titres
@@ -82,11 +90,59 @@ docker run --name klipiz-db -e POSTGRES_USER=klipiz -e POSTGRES_PASSWORD=klipiz 
   -e POSTGRES_DB=klipiz -p 5432:5432 -d postgres:16
 ```
 
+## Analytics et suivi d'erreurs (sans compte tiers)
+
+**Analytics : Vercel Analytics (`@vercel/analytics`, déjà installé).**
+Pourquoi ce choix : gratuit sur le projet Vercel existant, sans cookie, sans
+compte tiers à créer, sans donnée personnelle (pas d'IP, pas d'identifiant).
+`<Analytics />` est branché dans le layout, et le Studio envoie deux
+événements : `generation` (clips générés) et `export` (clip exporté).
+À faire côté Vercel (Chris, 2 minutes) : dans le tableau de bord du projet,
+onglet **Analytics**, activer **Web Analytics** si ce n'est pas déjà fait.
+Les chiffres se lisent là-bas, pas dans Klipiz. L'alternative « tout en base »
+(route `/api/analytics` + tableau maison) n'a pas été retenue : plus de code
+à maintenir pour moins d'informations (pas de pages vues par pays, pas de
+référents), et Vercel Analytics ne demande aucun compte supplémentaire.
+
+**Suivi d'erreurs : en base, sans service tiers.**
+Route `POST /api/error-log` (modèle `ErrorLog` dans `prisma/schema.prisma`) +
+composant `ErrorReporter` monté dans le layout : il envoie les erreurs
+JavaScript non gérées et les promesses rejetées (5 rapports max par
+chargement de page). Limite anti-abus : 60 rapports par minute au total,
+sans identifier qui que ce soit. Aucune donnée personnelle stockée (pas
+d'IP, pas d'email, pas d'identifiant utilisateur). Les erreurs se
+consultent sur `/admin-stats`.
+**Sentry n'est PAS installé**, par choix : pas de compte tiers, pas de DSN
+inventée. Si un jour tu veux Sentry : `npm install @sentry/nextjs`, puis
+renseigner `SENTRY_DSN` (voir `.env.example`) — sans DSN, rien ne change.
+
+**Tableau de bord privé : `/admin-stats`.** Lisible seulement par le compte
+admin (`ADMIN_EMAIL`, par défaut `lksprince00@gmail.com`). Affiche les
+chiffres réels de la base (comptes, projets, clips, paiements par statut,
+crédits distribués) et les 20 dernières erreurs. Les autres visiteurs voient
+juste « connecte-toi », sans aucun chiffre.
+
+## Page démo
+
+`/demo` montre une vraie vidéo libre de droits (discours d'Emmanuel Macron,
+9 mai 2022, Strasbourg, 60 s, fichier `public/demo/macron-9-mai-2022.webm`,
+vidéo de l'Élysée, licence CC BY 3.0, texte intégral officiel sur elysee.fr).
+**La transcription et les 5 clips ne sont pas encore affichés** : le texte
+transcrit par Whisper lors du test du 1er déc. 2026 n'a été sauvegardé nulle
+part, et les plages de clips de ce test n'ont pas été notées (en plus, les
+clips 4 et 5 se chevauchaient). La page le dit clairement et donne les
+5 étapes pour brancher la vraie démo : importer la vidéo dans le Studio,
+transcrire (Whisper Base), générer 5 clips, noter leurs plages, puis créer
+`src/app/demo/demo-data.ts` avec ces vraies données. La page exacte du
+fichier sur Wikimedia Commons n'a pas pu être confirmée : on cite l'Élysée
+comme source, pas Commons.
+
 ## Variables d'environnement
 
 Voir `.env.example` pour la liste complète et les commentaires.
 Obligatoires : `DATABASE_URL`.
 Optionnelles : `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `NEXTAUTH_SECRET`, `NEXTAUTH_URL` (connexion Google, voir ci-dessous) ;
+Optionnelles : `RESEND_API_KEY`, `EMAIL_FROM` (e-mails transactionnels, voir ci-dessous) ;
 Optionnelles : `NEXT_PUBLIC_APP_URL`, `SASPAY_*` (paiement, voir ci-dessous),
 `YTDLP_SERVICE_URL`, `YTDLP_WORKER_SECRET` (téléchargement YouTube, voir
 ci-dessous), `DEMO_MODE` (dev seulement).
@@ -232,25 +288,69 @@ Sans ces variables, le bouton Google renvoie une erreur claire et
 l'email / mot de passe continue de marcher. La connexion Google n'a
 pas pu être testée en direct ici (aucun identifiant OAuth créé).
 
+## E-mails transactionnels (Resend)
+
+Vérification d'e-mail et mot de passe oublié, via Resend
+(https://resend.com, compte gratuit : 100 e-mails / jour, 3 000 / mois —
+quotas au 2 déc. 2026, à vérifier sur resend.com/pricing).
+
+Pour l'activer (c'est Chris qui le fait, aucune clé n'est dans le code) :
+
+1. Créer un compte sur https://resend.com (e-mail + mot de passe).
+2. « API Keys » > « Create API Key », permission « Sending access »,
+   copier la clé (`re_...`).
+3. Mettre la clé dans Vercel (ou `.env.local`) : `RESEND_API_KEY`.
+4. Adresse d'expédition (`EMAIL_FROM`) : sans domaine vérifié, Resend
+   n'autorise que l'envoi vers l'adresse du compte. Pour envoyer aux
+   utilisateurs, vérifier un domaine dans Resend (« Domains » >
+   « Add Domain », ajouter les enregistrements DNS indiqués par Resend
+   chez le registrar du domaine), puis mettre par exemple
+   `EMAIL_FROM="Klipiz <noreply@ton-domaine.com>"` dans Vercel.
+5. Appliquer le schéma : `npx prisma db push` (nouvelles tables
+   `email_verification_tokens` et `password_reset_tokens`, champ
+   `emailVerifiedAt` sur `users` — voir `prisma/schema.prisma`).
+   Les anciennes données ne sont pas touchées ; les comptes existants
+   sont « non vérifiés » jusqu'à ce qu'ils cliquent sur un lien.
+6. Tester : créer un compte avec une vraie adresse, vérifier la
+   réception de l'e-mail de vérification, cliquer le lien
+   (`/verifier-email?token=...`), vérifier que /compte affiche
+   « E-mail vérifié », puis tester « Mot de passe oublié » et le lien
+   de réinitialisation (valable 1 h, usage unique).
+
+Sans `RESEND_API_KEY`, AUCUN e-mail n'est envoyé : le code logue côté
+serveur (`[email] RESEND_API_KEY absente…`) et continue — inscription,
+connexion et réinitialisation marchent, sans erreur bloquante. L'envoi
+n'a pas pu être testé en direct ici (aucune clé Resend créée).
+
 ## Structure
 
 ```
-prisma/schema.prisma      # User, Session, Project, Clip, Payment (Postgres)
+prisma/schema.prisma      # User, Session, Project, Clip, Payment, EmailVerificationToken, PasswordResetToken (Postgres)
 src/lib/pricing.ts        # Grille unique : plans, packs, crédits, euros
 src/lib/db.ts             # PrismaClient
 src/lib/auth.ts           # Hash mot de passe, session, crédits mensuels
+src/lib/email.ts          # E-mails transactionnels (Resend) : vérification, réinitialisation
+src/lib/tokens.ts         # Jetons hashés à usage unique (vérification 24 h, réinitialisation 1 h)
+src/lib/rateLimit.ts      # Rate limiting en mémoire (login, inscription, mot de passe oublié)
 src/lib/nextauth.ts        # Connexion Google (NextAuth) : lien/création de compte, 330 crédits
 src/components/GoogleButton.tsx # Bouton « Continuer avec Google »
 src/lib/clipPlan.ts       # Découpe des clips (paroles ou régulière)
 src/lib/transcription.ts  # Whisper dans le navigateur (Transformers.js)
 src/lib/youtube.ts        # Extraction de l'ID vidéo YouTube
 src/lib/saspay.ts        # SasPay : checkout, vérification, webhook, crédit
+src/app/demo/           # Page démo : vraie vidéo libre de droits, transcription à brancher (voir README)
+src/app/admin-stats/    # Tableau de bord privé (compte admin uniquement)
+src/app/api/error-log/  # Suivi d'erreurs en base, sans service tiers
+src/components/ErrorReporter.tsx # Envoie les erreurs navigateur vers /api/error-log
 src/app/page.tsx          # Landing
-src/app/login/            # Connexion
+src/app/login/            # Connexion (+ lien « Mot de passe oublié ? »)
 src/app/inscription/      # Inscription (330 crédits gratuits)
+src/app/verifier-email/   # Validation du lien de vérification (24 h)
+src/app/mot-de-passe-oublie/        # Demande de lien de réinitialisation
+src/app/reinitialiser-mot-de-passe/ # Nouveau mot de passe (lien 1 h, usage unique)
 src/app/studio/           # Studio : import, YouTube, transcription, clips, export
 src/app/compte/           # Mon compte : solde, plans, packs (redirection checkout SasPay)
-src/app/api/auth/         # signup, login, logout, me, [...nextauth] (Google OAuth)
+src/app/api/auth/         # signup, login, logout, me, verify-email, resend-verification, forgot-password, reset-password, [...nextauth] (Google OAuth)
 src/app/api/youtube/      # analyze (serveur), download (relais vers le worker yt-dlp)
 src/app/api/projects/     # mes projets, génération (débit des crédits)
 src/app/api/credits/      # solde, activation plan/pack (démo en dev seulement)
@@ -259,17 +359,93 @@ src/app/api/saspay/      # checkout, confirm (vérification serveur), webhook
 
 ## Ce qui reste à brancher
 
-- **Paiement SasPay** : code branché sur l'API officielle, mais NON TESTÉ en
-  direct (aucune clé SasPay, aucun compte marchand) : il faut les clés test
-  de Chris et un paiement sandbox complet avant de passer en live.
+- **Paiement SasPay** : code branché sur l'API officielle, mais le passage
+  en live n'est PAS fait : le compte marchand SasPay existe en sandbox
+  (clé test, webhook actif), mais il faut (1) vérifier dans le tableau de
+  bord SasPay que le webhook `https://klipiz.vercel.app/api/saspay/webhook`
+  est bien déclaré avec l'event `transaction.success` et le secret
+  `SASPAY_WEBHOOK_SECRET` correspondant (le code refuse tout webhook sans
+  ce secret) ; (2) refaire un paiement sandbox complet après chaque
+  changement de clé ; (3) passer en live seulement après : créer la clé
+  `sk_live_...` (scope PAYIN ou BOTH), mettre `SASPAY_ENVIRONMENT=live` et
+  `SASPAY_SECRET_KEY` (live) dans Vercel, re-déclarer le webhook en live,
+  puis tester un vrai petit paiement. Le retour après paiement pointe déjà
+  vers klipiz.vercel.app (corrigé le 1er déc. 2026, jamais localhost en
+  production). **Reste à vérifier côté SasPay : l'URL de retour configurée
+  dans le tableau de bord SasPay** (elle pointait vers localhost lors du
+  test du 1er déc. au soir : `ERR_CONNECTION_REFUSED` après paiement).
 - **Worker yt-dlp** : code branché (worker dans `worker/`, route
   `/api/youtube/download`, bouton dans le studio), mais NON DÉPLOYÉ :
-  il faut créer le service Railway (voir `worker/README.md`), mettre
-  `YTDLP_SERVICE_URL` + `YTDLP_WORKER_SECRET` dans Vercel, puis tester
-  un téléchargement réel.
-- **Email** : pas d'envoi d'email après l'essai gratuit (à ajouter si besoin).
+  il faut créer le service Render (déjà choisi : Render, pas Railway),
+  mettre `YTDLP_SERVICE_URL` + `YTDLP_WORKER_SECRET` dans Vercel, puis
+  tester un téléchargement réel. YouTube bloque parfois les
+  téléchargements (« anti-robot ») : prévoir des cookies YouTube
+  (`YTDLP_COOKIES_B64`, côté worker uniquement, voir `worker/README.md`).
+- **Connexion Google** : code branché, mais AUCUN identifiant OAuth créé :
+  il faut créer le projet dans Google Cloud Console (voir section
+  « Connexion Google ») et mettre `GOOGLE_CLIENT_ID`,
+  `GOOGLE_CLIENT_SECRET`, `NEXTAUTH_SECRET`, `NEXTAUTH_URL` dans Vercel.
+  Sans ça, le bouton Google affiche une erreur claire et l'email / mot de
+  passe continue de marcher.
+- **Email** : code branché sur Resend, mais NON TESTÉ en direct (aucune
+  clé Resend créée, aucun domaine vérifié) : il faut créer le compte
+  Resend et vérifier un domaine (voir « E-mails transactionnels
+  (Resend) » ci-dessus), puis tester les deux e-mails en conditions
+  réelles.
+- **Analytics Vercel** : code branché (`<Analytics />` dans le layout),
+  mais il faut activer **Web Analytics** dans le tableau de bord Vercel du
+  projet (gratuit, sans compte à créer). Sans ça, aucune page vue n'est
+  comptée.
+- **Page démo /demo** : la vidéo est réelle, mais la transcription et les
+  5 clips ne sont pas encore branchés (voir section « Page démo »).
 - **Test réel** : tester avec une vraie vidéo en français, sur téléphone et
   sur ordinateur, et mesurer la qualité des sous-titres avant de vendre.
+  Qualité Whisper à améliorer (modèle Base par défaut depuis le 1er déc.,
+  mais les erreurs de mots et les boucles vues avec Tiny restent à
+  re-vérifier), et le chevauchement des clips 4 et 5 vu le 1er déc. est
+  corrigé en code (clips non chevauchants) mais pas re-testé en conditions
+  réelles.
+
+### Comptes et services à créer (rien n'est créé par ce travail)
+
+| Service | Pourquoi | Ce qu'il faut de Chris |
+| --- | --- | --- |
+| Google Cloud Console (OAuth) | Bouton « Continuer avec Google » | Créer le projet + ID client OAuth, copier ID et secret dans Vercel |
+| SasPay, compte marchand live | Encaisser de vrais paiements | Passer le KYC, créer la clé `sk_live_...` (scope PAYIN ou BOTH), déclarer le webhook live, corriger l'URL de retour |
+| Render, service worker yt-dlp | Télécharger les vidéos YouTube | Créer le service depuis `worker/`, copier son URL + secret dans Vercel |
+| Resend | E-mails de vérification et de mot de passe oublié | Créer le compte, vérifier un domaine, copier la clé dans Vercel |
+| Vercel, Web Analytics | Voir les pages vues | Activer Web Analytics dans le tableau de bord du projet (2 min, gratuit) |
+| Postgres (Railway / Render / Neon) | Base de données | Déjà en place si le site tourne ; sinon créer le service et copier `DATABASE_URL` dans Vercel |
+
+### Variables Vercel à vérifier avant de vendre
+
+- `DATABASE_URL` : Postgres de production (obligatoire).
+- `NEXT_PUBLIC_APP_URL` = `https://klipiz.vercel.app` (défaut du code si
+  absente en production, mais à renseigner pour être sûr ; jamais localhost).
+- `NEXTAUTH_URL` = même URL publique ; `NEXTAUTH_SECRET` = chaîne aléatoire.
+- `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` (si Google activé).
+- `SASPAY_SECRET_KEY` (clé live quand on passe en live), `SASPAY_ENVIRONMENT`
+  (`sandbox` pour l'instant, `live` seulement après test complet),
+  `SASPAY_WEBHOOK_SECRET` (secret du webhook déclaré chez SasPay).
+- `YTDLP_SERVICE_URL` / `YTDLP_WORKER_SECRET` (quand le worker est déployé).
+- `RESEND_API_KEY` / `EMAIL_FROM` (si les e-mails Resend sont activés).
+- `DEMO_MODE` : vide en Production (le code refuse le mode démo en
+  production, mais à vérifier quand même).
+- `ADMIN_EMAIL` : par défaut `lksprince00@gmail.com` (seul lecteur de
+  /admin-stats) ; `SENTRY_DSN` : laisser vide (Sentry non installé).
+
+### Décisions qui restent à Chris
+
+- **Passer SasPay en live ?** Seulement après un paiement sandbox complet
+  réussi et la correction de l'URL de retour côté SasPay.
+- **Activer la connexion Google ?** (créer les identifiants OAuth, voir
+  ci-dessus) ou rester en email / mot de passe uniquement.
+- **Déployer le worker yt-dlp sur Render ?** Sans lui, le téléchargement
+  YouTube répond 501 et le studio garde l'import de fichier.
+- **Activer Web Analytics dans Vercel ?** (2 minutes, gratuit).
+- **Brancher la vraie démo /demo ?** (5 étapes, voir section « Page démo »).
+- **Qualité Whisper : garder le modèle Base, ou tester un autre réglage ?**
+  À décider après un nouveau test réel en français.
 
 ## Corrections et débogage (1er déc. 2026)
 

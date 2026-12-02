@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { track } from "@vercel/analytics/react";
 import { buildClipPlan, maxClipsFor, type Word } from "../../lib/clipPlan";
 import { creditsForSeconds, CREDITS_PER_MINUTE } from "../../lib/pricing";
 import { transcribeFile, estimateSeconds } from "../../lib/transcription";
@@ -218,6 +219,8 @@ export default function StudioPage() {
       setClips(converted);
       setGenSummary({ cost: data.cost, balanceBefore, duration, clipCount, clipDuration });
       setStatus(`Clips générés, ${data.cost} crédits débités. Score indicatif, à vérifier sur tes vidéos.`);
+      // Analytics (Vercel, sans cookie) : compter les générations.
+      track("generation", { clips: clipCount, durationSeconds: Math.round(duration) });
       await load();
       // L'en-tête affiche le solde : on le prévient de se rafraîchir.
       window.dispatchEvent(new Event("klipiz:credits-changed"));
@@ -460,6 +463,8 @@ export default function StudioPage() {
       setStatus(
         `Clip exporté en WebM 9:16 1080×1920 (${Math.round(exportSeconds)} s, ${hasAudio ? "avec le son de la vidéo" : "sans son — la vidéo source n'a pas de piste audio"}, avec sous-titres incrustés mot à mot${isFree ? ", filigrane Klipiz (compte gratuit)" : ""}).`,
       );
+      // Analytics (Vercel, sans cookie) : compter les exports.
+      track("export", { clipSeconds: Math.round(exportSeconds) });
     } catch (e: any) {
       setError(`Export impossible : ${e?.message || "erreur inconnue"}.`);
     } finally {

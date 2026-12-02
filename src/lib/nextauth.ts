@@ -49,11 +49,12 @@ export const authOptions: NextAuthOptions = {
       let dbUser = await prisma.user.findUnique({ where: { googleId } });
       if (!dbUser) {
         // Même email déjà inscrit par mot de passe : on lie Google, pas de doublon.
+        // Google a déjà vérifié cette adresse : on marque l'e-mail vérifié.
         const byEmail = await prisma.user.findUnique({ where: { email } });
         if (byEmail) {
           dbUser = await prisma.user.update({
             where: { id: byEmail.id },
-            data: { googleId, name: byEmail.name ?? name },
+            data: { googleId, name: byEmail.name ?? name, emailVerifiedAt: byEmail.emailVerifiedAt ?? new Date() },
           });
         } else {
           dbUser = await prisma.user.create({
@@ -62,6 +63,7 @@ export const authOptions: NextAuthOptions = {
               passwordHash: null,
               googleId,
               name,
+              emailVerifiedAt: new Date(),
               plan: "free",
               creditsMonthly: FREE_CREDITS,
               creditsPurchased: 0,

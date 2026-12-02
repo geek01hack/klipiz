@@ -79,6 +79,7 @@ export default function SignupPage() {
           En créant ton compte, tu acceptes les{" "}
           <Link className="font-semibold text-accent underline" href="/cgu">conditions d&apos;utilisation</Link>.
           Tes clips sont conservés 7 jours dans ton compte, puis supprimés automatiquement.
+          Tu recevras un e-mail pour vérifier ton adresse (lien valable 24 heures) — ton compte marche même sans vérification.
         </p>
       </div>
     </div>

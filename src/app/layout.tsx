@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Analytics } from "@vercel/analytics/react";
 import "./globals.css";
 import Header from "../components/Header";
+import ErrorReporter from "../components/ErrorReporter";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://klipiz.vercel.app"),
@@ -51,12 +53,15 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body>
+        <Analytics />
+        <ErrorReporter />
         <Header />
         <main className="mx-auto max-w-6xl px-4 pb-16">{children}</main>
         <footer className="border-t border-border py-8 text-center text-xs text-dim">
           <p>Klipiz — En FCFA, par Mobile Money. Transcription gratuite dans ton navigateur, en test.</p>
           <p className="mt-1">Aucun utilisateur, témoignage ou résultat inventé.</p>
           <p className="mt-3 space-x-4">
+            <Link className="font-semibold text-accent underline" href="/demo">Démo</Link>
             <Link className="font-semibold text-accent underline" href="/cgu">Conditions d&apos;utilisation</Link>
             <Link className="font-semibold text-accent underline" href="/mentions-legales">Mentions légales</Link>
             <Link className="font-semibold text-accent underline" href="/contact">Contact</Link>

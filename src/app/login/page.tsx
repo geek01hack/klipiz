@@ -76,6 +76,9 @@ export default function LoginPage() {
           Pas encore de compte ?{" "}
           <Link className="font-semibold text-accent underline" href="/inscription">Créer un compte</Link>
         </p>
+        <p className="mt-2 text-sm text-dim">
+          <Link className="font-semibold text-accent underline" href="/mot-de-passe-oublie">Mot de passe oublié ?</Link>
+        </p>
       </div>
     </div>
   );
