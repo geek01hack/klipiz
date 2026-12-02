@@ -4,7 +4,7 @@ import Link from "next/link";
 import { track } from "@vercel/analytics/react";
 import { buildClipPlan, maxClipsFor, type Word } from "../../lib/clipPlan";
 import { creditsForSeconds, CREDITS_PER_MINUTE } from "../../lib/pricing";
-import { transcribeFile, estimateSeconds } from "../../lib/transcription";
+import { transcribeFile, estimateSeconds, cleanFrenchText, cleanFrenchWords } from "../../lib/transcription";
 
 type Clip = { title: string; start: number; end: number; score: number; caption: string };
 type Project = {
@@ -186,7 +186,10 @@ export default function StudioPage() {
 
   function usePastedText() {
     if (!pasteText.trim()) return setError("Colle d'abord ton texte.");
-    const raw = pasteText.trim().split(/\s+/);
+    // Nettoyage typographique français (2 déc. 2026) : le texte collé
+    // peut lui aussi contenir des espaces devant les apostrophes.
+    const cleaned = cleanFrenchText(pasteText.trim());
+    const raw = cleaned.split(/\s+/);
     const fake: Word[] = raw.map((t, i) => ({
       text: t,
       start: (i / raw.length) * duration,
@@ -194,7 +197,7 @@ export default function StudioPage() {
     }));
     setWords(fake);
     setTranscriptDone(true);
-    setTranscriptText(pasteText.trim());
+    setTranscriptText(cleaned);
     setClips(buildClipPlan(duration, clipCount, clipDuration as any, fake));
     setStatus("Texte utilisé comme transcription. Les sous-titres seront moins précis.");
   }
@@ -253,7 +256,7 @@ export default function StudioPage() {
       start,
       end,
       score: Number.isFinite(Number(c?.score)) ? Number(c.score) : 60,
-      caption: String(c?.caption || ""),
+      caption: cleanFrenchText(String(c?.caption || "")),
     };
   }
 
@@ -333,11 +336,14 @@ export default function StudioPage() {
       }
       setYt(data);
       setDuration(Math.round(data.durationSeconds || 0));
-      const ws: Word[] = (data.segments || []).map((s: any) => ({
-        text: s.text,
-        start: s.start,
-        end: s.start + (s.dur || 1),
-      }));
+      // Nettoyage typographique français (2 déc. 2026).
+      const ws: Word[] = cleanFrenchWords(
+        (data.segments || []).map((s: any) => ({
+          text: s.text,
+          start: s.start,
+          end: s.start + (s.dur || 1),
+        })),
+      );
       setWords(ws);
       setTranscriptDone(true);
       setTranscriptText(ws.map((w) => w.text).join(" "));
@@ -373,11 +379,14 @@ export default function StudioPage() {
       onFile(f);
       // onFile efface les mots et les clips : on remet ceux de l'analyse
       // YouTube (sous-titres déjà récupérés, rien n'est perdu).
-      const ws: Word[] = (yt.segments || []).map((s: any) => ({
-        text: s.text,
-        start: s.start,
-        end: s.start + (s.dur || 1),
-      }));
+      // Nettoyage typographique français (2 déc. 2026).
+      const ws: Word[] = cleanFrenchWords(
+        (yt.segments || []).map((s: any) => ({
+          text: s.text,
+          start: s.start,
+          end: s.start + (s.dur || 1),
+        })),
+      );
       setWords(ws);
       setTranscriptDone(true);
       setTranscriptText(ws.map((w) => w.text).join(" "));

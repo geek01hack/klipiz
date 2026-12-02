@@ -5,6 +5,8 @@
 // on groupe les mots par passage, on fusionne les passages voisins les
 // plus courts ou on partage le plus long, jusqu'au nombre demandé.
 
+import { cleanFrenchText } from "./transcription";
+
 export type Word = { text: string; start: number; end: number };
 export type ClipPlanItem = {
   title: string;
@@ -43,12 +45,13 @@ function scoreFor(wordsInClip: Word[], clipSeconds: number): number {
 }
 
 function titleFromWords(words: Word[]): string {
-  const text = words
-    .slice(0, 6)
-    .map((w) => w.text)
-    .join(" ")
-    .replace(/[.,!?;:]+$/g, "")
-    .trim();
+  const text = cleanFrenchText(
+    words
+      .slice(0, 6)
+      .map((w) => w.text)
+      .join(" ")
+      .replace(/[.,!?;:]+$/g, ""),
+  );
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : "Moment";
 }
 
@@ -168,7 +171,11 @@ export function buildClipPlan(
         start,
         end,
         score: scoreFor(g.words, end - start),
-        caption: g.words.map((w) => w.text).join(" "),
+        // Nettoyage typographique français (2 déc. 2026) : si les mots
+        // arrivent avec des espaces devant les apostrophes, la légende
+        // du clip est nettoyée ici aussi (ce chemin sert aussi côté
+        // serveur, pour les clips enregistrés en base).
+        caption: cleanFrenchText(g.words.map((w) => w.text).join(" ")),
         indicative: true, // le score reste indicatif, la découpe suit les paroles
       };
     }),

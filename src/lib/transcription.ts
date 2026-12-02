@@ -65,6 +65,65 @@ export async function decodeTo16k(file: File, onProgress?: (p: number) => void):
   }
 }
 
+// Nettoyage typographique français (2 déc. 2026).
+// Whisper renvoie souvent l'apostrophe comme un mot séparé ou avec un
+// espace devant : « c 'est », « d 'une », « aujourd 'hui », « qu 'il y ».
+// Ces espaces cassent la lecture et les sous-titres mot à mot. On les
+// retire ici, une fois pour toutes : ce nettoyage s'applique au texte
+// affiché, aux mots horodatés et aux sous-titres exportés.
+// On ne corrige QUE la typographie : les erreurs de mots du modèle
+// (« je la prouve » au lieu de « je l'approuve ») ne sont pas touchées.
+export function cleanFrenchText(text: string): string {
+  return String(text ?? "")
+    .replace(/\s+([’'])/g, "$1") // espace AVANT l'apostrophe : « c 'est » → « c'est »
+    .replace(/([’'])\s+/g, "$1") // espace APRÈS l'apostrophe : « l' une » → « l'une »
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+/**
+ * Nettoie une liste de mots horodatés : recolle les morceaux d'élision
+ * que Whisper a séparés (« c » + « 'est » → « c'est », « c' » + « est »
+ * → « c'est », « aujourd » + « 'hui » → « aujourd'hui »). Le mot
+ * recollé garde le début du premier morceau et la fin du dernier, pour
+ * que les sous-titres mot à mot restent synchronisés.
+ */
+export function cleanFrenchWords(words: TranscribedWord[]): TranscribedWord[] {
+  const out: TranscribedWord[] = [];
+  for (const raw of words) {
+    const text = cleanFrenchText(raw.text);
+    if (!text) continue;
+    const prev = out[out.length - 1];
+    // Le morceau commence par une apostrophe (« 'est », « 'hui ») :
+    // il appartient au mot précédent (« c », « aujourd »).
+    if (prev && /^['’]/.test(text)) {
+      prev.text = cleanFrenchText(prev.text + text);
+      prev.end = raw.end;
+      continue;
+    }
+    // Le mot précédent se termine par une apostrophe (« c' », « d' ») :
+    // le morceau courant lui appartient (« est » → « c'est »).
+    if (prev && /['’]$/.test(prev.text)) {
+      prev.text = cleanFrenchText(prev.text + text);
+      prev.end = raw.end;
+      continue;
+    }
+    // Un mot qui n'est qu'une apostrophe seule : il appartient au mot
+    // précédent, ou au suivant s'il n'y a rien avant.
+    if (/^['’]$/.test(text)) {
+      if (prev) {
+        prev.text = cleanFrenchText(prev.text + text);
+        prev.end = raw.end;
+      } else {
+        out.push({ text, start: raw.start, end: raw.end });
+      }
+      continue;
+    }
+    out.push({ text, start: raw.start, end: raw.end });
+  }
+  return out;
+}
+
 export function estimateSeconds(
   audioSeconds: number,
   model: "tiny" | "base",
@@ -95,15 +154,17 @@ export async function transcribeFile(
     stride_length_s: 5,
   });
   const chunks: any[] = out?.chunks ?? [];
-  const words: TranscribedWord[] = chunks
-    .filter((c) => c?.text && typeof c?.timestamp?.[0] === "number")
-    .map((c) => ({
-      text: String(c.text).trim(),
-      start: Number(c.timestamp[0]),
-      end: Number(c.timestamp[1] ?? c.timestamp[0] + 0.4),
-    }))
-    .filter((w) => w.text.length > 0);
-  const text = words.map((w) => w.text).join(" ");
+  const words: TranscribedWord[] = cleanFrenchWords(
+    chunks
+      .filter((c) => c?.text && typeof c?.timestamp?.[0] === "number")
+      .map((c) => ({
+        text: String(c.text).trim(),
+        start: Number(c.timestamp[0]),
+        end: Number(c.timestamp[1] ?? c.timestamp[0] + 0.4),
+      }))
+      .filter((w) => w.text.length > 0),
+  );
+  const text = cleanFrenchText(words.map((w) => w.text).join(" "));
   // CORRIGÉ : une transcription vide (silence, musique sans parole)
   // n'est pas un succès : on le dit au lieu d'afficher « Terminé » puis
   // de découper par tranches régulières sans prévenir.
