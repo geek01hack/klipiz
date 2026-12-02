@@ -68,6 +68,20 @@ export function saspayConfigured(): boolean {
   return Boolean(saspaySecretKey());
 }
 
+// URL publique de l'application, utilisée pour l'URL de retour SasPay
+// (return_url) et les redirections après paiement.
+// CORRIGÉ (2 déc. 2026) : en production, si NEXT_PUBLIC_APP_URL n'est pas
+// défini sur Vercel, on retombait sur http://localhost:3000 — SasPay
+// redirigeait donc le client vers localhost après le paiement
+// (ERR_CONNECTION_REFUSED). En production, le défaut est désormais
+// https://klipiz.vercel.app, jamais localhost.
+export function appUrl(): string {
+  const env = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (env) return env.replace(/\/+$/, "");
+  if (process.env.NODE_ENV === "production") return "https://klipiz.vercel.app";
+  return "http://localhost:3000";
+}
+
 function assertKeyMatchesEnvironment() {
   const key = saspaySecretKey();
   if (!key) throw new Error("SasPay non configuré : renseignez SASPAY_SECRET_KEY.");

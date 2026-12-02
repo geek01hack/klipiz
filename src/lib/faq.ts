@@ -26,7 +26,7 @@ export const FAQS: FaqItem[] = [
   },
   {
     q: "La transcription est-elle gratuite ?",
-    a: "Oui, dans ton navigateur, avec Whisper (Tiny puis Base), en français, avec horodatage mot à mot. Ton fichier ne part pas sur un serveur. Le modèle se télécharge une fois, puis reste en cache. Tu peux aussi coller ton texte à la place. La transcription est en test : vérifie les sous-titres avant de publier.",
+    a: "Oui, dans ton navigateur, avec Whisper (Base par défaut, Tiny en option si tu veux aller vite), en français, avec horodatage mot à mot. Ton fichier ne part pas sur un serveur. Le modèle se télécharge une fois, puis reste en cache. Tu peux aussi coller ton texte à la place. La transcription est en test : vérifie les sous-titres avant de publier.",
   },
   {
     q: "Combien de clips puis-je faire à partir d'une vidéo ?",

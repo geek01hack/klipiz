@@ -41,6 +41,34 @@ function titleFromWords(words: Word[]): string {
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : "Moment";
 }
 
+// CORRIGÉ (2 déc. 2026) : garantit des plages strictement non
+// chevauchantes et ordonnées. Deux causes d'overlap constatées :
+// - sans transcription, la fin d'un clip (début + durée cible) dépassait
+//   le début du clip suivant quand la durée cible dépassait le pas
+//   régulier (ex. vidéo 60 s, 5 clips, cible 45 s : 0→45 puis 12→57) ;
+// - avec transcription, Whisper peut renvoyer des mots horodatés qui se
+//   chevauchent (boucles de répétition du modèle Tiny), et la fin forcée
+//   à « début + 10 s minimum » pouvait dépasser le groupe suivant.
+// On trie par début, on borne chaque fin au début du clip suivant et à
+// la durée totale, et on abandonne un clip entièrement recouvert.
+function nonOverlapping(clips: ClipPlanItem[], totalSeconds: number): ClipPlanItem[] {
+  const sorted = [...clips].sort((a, b) => a.start - b.start);
+  const out: ClipPlanItem[] = [];
+  let cursor = 0;
+  for (const c of sorted) {
+    const start = Math.max(Math.round(c.start * 10) / 10, cursor);
+    if (start >= totalSeconds) continue;
+    let end = Math.min(Math.round(c.end * 10) / 10, totalSeconds);
+    if (end <= start) {
+      end = Math.min(totalSeconds, start + 5);
+      if (end <= start) continue;
+    }
+    out.push({ ...c, start, end });
+    cursor = end;
+  }
+  return out;
+}
+
 export function buildClipPlan(
   totalSeconds: number,
   count: number,
@@ -52,18 +80,21 @@ export function buildClipPlan(
   if (!words || words.length === 0) {
     // Sans transcription : découpage régulier, clairement indicatif.
     const segLen = totalSeconds / n;
-    return Array.from({ length: n }, (_, i) => {
-      const start = Math.round(i * segLen * 10) / 10;
-      const end = Math.round(Math.min(totalSeconds, start + target) * 10) / 10;
-      return {
-        title: `Moment ${i + 1}`,
-        start,
-        end: end > start ? end : totalSeconds,
-        score: 58 + ((i * 13) % 28),
-        caption: "",
-        indicative: true,
-      };
-    });
+    return nonOverlapping(
+      Array.from({ length: n }, (_, i) => {
+        const start = Math.round(i * segLen * 10) / 10;
+        const end = Math.round(Math.min(totalSeconds, start + target) * 10) / 10;
+        return {
+          title: `Moment ${i + 1}`,
+          start,
+          end: end > start ? end : totalSeconds,
+          score: 58 + ((i * 13) % 28),
+          caption: "",
+          indicative: true,
+        };
+      }),
+      totalSeconds,
+    );
   }
 
   // Avec transcription : passages = groupes de mots séparés par une pause > 1,5 s.
@@ -117,16 +148,19 @@ export function buildClipPlan(
     );
   }
 
-  return merged.slice(0, n).map((g) => {
-    const start = Math.max(0, Math.round(g.start * 10) / 10);
-    const end = Math.round(Math.min(totalSeconds, Math.max(g.end, start + 10)) * 10) / 10;
-    return {
-      title: titleFromWords(g.words),
-      start,
-      end,
-      score: scoreFor(g.words, end - start),
-      caption: g.words.map((w) => w.text).join(" "),
-      indicative: true, // le score reste indicatif, la découpe suit les paroles
-    };
-  });
+  return nonOverlapping(
+    merged.slice(0, n).map((g) => {
+      const start = Math.max(0, Math.round(g.start * 10) / 10);
+      const end = Math.round(Math.min(totalSeconds, Math.max(g.end, start + 10)) * 10) / 10;
+      return {
+        title: titleFromWords(g.words),
+        start,
+        end,
+        score: scoreFor(g.words, end - start),
+        caption: g.words.map((w) => w.text).join(" "),
+        indicative: true, // le score reste indicatif, la découpe suit les paroles
+      };
+    }),
+    totalSeconds,
+  );
 }

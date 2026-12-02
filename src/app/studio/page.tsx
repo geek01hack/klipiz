@@ -33,7 +33,7 @@ export default function StudioPage() {
   const [words, setWords] = useState<Word[]>([]);
   const [transcriptText, setTranscriptText] = useState("");
   const [pasteText, setPasteText] = useState("");
-  const [model, setModel] = useState<"tiny" | "base">("tiny");
+  const [model, setModel] = useState<"tiny" | "base">("base");
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -484,7 +484,7 @@ export default function StudioPage() {
             Ton fichier ne part pas sur un serveur. Modèle :{" "}
             <select className="rounded-lg border border-border bg-surface2 px-2 py-1 text-sm" value={model} onChange={(e) => setModel(e.target.value as any)}>
               <option value="tiny">Tiny (~40 Mo, plus rapide)</option>
-              <option value="base">Base (~75 Mo, plus précis)</option>
+              <option value="base">Base (~75 Mo, plus précis, recommandé)</option>
             </select>
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
