@@ -50,13 +50,47 @@ let cookiesPath = "";
 let cookiesConfigured = false;
 let cookiesCount = 0; // nombre de lignes de cookies (pas de valeurs) : sert à vérifier que le fichier est arrivé complet sur le serveur.
 
+// CORRIGÉ (2 déc. 2026, 12:22) : le fichier cookies.txt filtré pour ne
+// garder que youtube.com avait perdu sa ligne d'en-tête
+// « # Netscape HTTP Cookie File » — yt-dlp refuse alors le fichier :
+// « '...' does not look like a Netscape format cookies file » (reproduit
+// en local avec yt-dlp 2026.11.23 : sans en-tête = erreur, avec = accepté).
+// Le worker normalise donc le contenu avant de l'écrire : il ajoute
+// l'en-tête quand elle manque et ignore les lignes vides ou invalides
+// (moins de 7 champs séparés par des tabulations, format Netscape).
+// Les valeurs des cookies ne sont jamais journalisées.
+function normalizeCookiesText(text) {
+  const lines = String(text || "")
+    .replace(/^\uFEFF/, "")
+    .split("\n")
+    .map((l) => l.replace(/\r$/, "").trimEnd())
+    .filter((l) => {
+      if (l.trim() === "") return false;
+      if (l.trim().startsWith("#")) return true;
+      return l.split("\t").length >= 7;
+    });
+  const hasHeader = lines.some((l) => l.trim() === "# Netscape HTTP Cookie File");
+  if (!hasHeader) lines.unshift("# Netscape HTTP Cookie File");
+  return lines.join("\n") + "\n";
+}
+
 function setupCookies() {
   if (COOKIES_FILE) {
     if (fs.existsSync(COOKIES_FILE)) {
-      cookiesPath = COOKIES_FILE;
-      cookiesConfigured = true;
-      cookiesCount = countCookieLines(fs.readFileSync(COOKIES_FILE, "utf8"));
-      log(`cookies YouTube : configurés (fichier YTDLP_COOKIES_FILE, ${cookiesCount} lignes)`);
+      try {
+        const normalized = normalizeCookiesText(fs.readFileSync(COOKIES_FILE, "utf8"));
+        if (countCookieLines(normalized) === 0) {
+          throw new Error("aucune ligne de cookie valide");
+        }
+        const tmp = path.join(os.tmpdir(), `klipiz-cookies-${crypto.randomBytes(8).toString("hex")}.txt`);
+        fs.writeFileSync(tmp, normalized, { mode: 0o600 });
+        cookiesPath = tmp;
+        cookiesConfigured = true;
+        cookiesCount = countCookieLines(normalized);
+        log(`cookies YouTube : configurés (fichier YTDLP_COOKIES_FILE, ${cookiesCount} lignes)`);
+      } catch (e) {
+        log("cookies YouTube : YTDLP_COOKIES_FILE invalide, ignoré :", e.message);
+      }
     } else {
       log("cookies YouTube : YTDLP_COOKIES_FILE introuvable, ignoré :", COOKIES_FILE);
     }
@@ -70,11 +104,15 @@ function setupCookies() {
       if (!decoded.includes("\t") && !decoded.includes("# Netscape HTTP Cookie File")) {
         throw new Error("contenu non reconnu (pas un fichier cookies.txt Netscape)");
       }
+      const normalized = normalizeCookiesText(decoded);
+      if (countCookieLines(normalized) === 0) {
+        throw new Error("aucune ligne de cookie valide");
+      }
       const tmp = path.join(os.tmpdir(), `klipiz-cookies-${crypto.randomBytes(8).toString("hex")}.txt`);
-      fs.writeFileSync(tmp, decoded, { mode: 0o600 });
+      fs.writeFileSync(tmp, normalized, { mode: 0o600 });
       cookiesPath = tmp;
       cookiesConfigured = true;
-      cookiesCount = countCookieLines(decoded);
+      cookiesCount = countCookieLines(normalized);
       log(`cookies YouTube : configurés (via YTDLP_COOKIES_B64, ${cookiesCount} lignes)`);
     } catch (e) {
       log("cookies YouTube : YTDLP_COOKIES_B64 invalide, ignoré :", e.message);

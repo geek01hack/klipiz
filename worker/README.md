@@ -127,6 +127,24 @@ Des cookies YouTube valides réduisent ces blocages, sans les supprimer
    `"cookiesConfigured": true` (booléen seulement, aucun contenu
    de cookie n'est exposé).
 
+**Correctif du 2 déc. 2026 à 12:22 — en-tête Netscape manquante :** le
+téléchargement a échoué deux fois sur https://klipiz.vercel.app avec
+« '/tmp/klipiz-cookies-....txt' does not look like a Netscape format
+cookies file ». Cause confirmée : le fichier `cookies.txt` exporté par
+l'utilisateur avait été filtré pour ne garder que les lignes
+`youtube.com`, ce qui a supprimé la ligne d'en-tête
+« # Netscape HTTP Cookie File » que yt-dlp exige — le fichier décodé
+sur Render n'était donc plus reconnu. Reproduit en local
+(yt-dlp 2026.11.23) : sans en-tête = exactement cette erreur, avec
+en-tête = fichier accepté. Le worker normalise désormais le contenu
+des cookies avant de l'écrire (branches `YTDLP_COOKIES_B64` et
+`YTDLP_COOKIES_FILE`) : il ajoute l'en-tête quand elle manque et
+ignore les lignes vides ou invalides (moins de 7 champs). Vérifié en
+local : un fichier sans en-tête est accepté par yt-dlp après la
+correction, `/health` répond `cookiesConfigured: true` et
+`cookiesCount` compte seulement les lignes valides. La variable
+`YTDLP_COOKIES_B64` sur Render n'a pas besoin d'être changée.
+
 **Règles : ne jamais commiter de cookies** (ni dans le code, ni dans
 `.env`, ni dans Git). Les cookies expirent : quand YouTube rebloque,
 il faut en exporter de nouveaux. Les cookies ne servent qu'à
