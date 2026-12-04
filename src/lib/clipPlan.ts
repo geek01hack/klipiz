@@ -80,6 +80,17 @@ function nonOverlapping(clips: ClipPlanItem[], totalSeconds: number): ClipPlanIt
     out.push({ ...c, start, end });
     cursor = end;
   }
+  // CORRIGÉ (4 déc. 2026) : la fin de la vidéo n'était dans aucun clip
+  // quand les paroles s'arrêtaient avant la fin (ex. vidéo 60 s, paroles
+  // jusqu'à 57 s : le dernier clip finissait à 57 s, 57-60 s perdues).
+  // Le dernier clip va désormais jusqu'à la durée exacte de la vidéo.
+  // Les clips restent sans chevauchement (le dernier n'a pas de suivant
+  // à recouvrir). Les pauses entre passages de parole restent des trous
+  // entre clips : seuls les clips suivent les paroles, la fin de vidéo
+  // n'est plus jamais perdue.
+  if (out.length > 0) {
+    out[out.length - 1].end = Math.round(totalSeconds * 10) / 10;
+  }
   return out;
 }
 

@@ -67,6 +67,11 @@ export default function StudioPage() {
   const [transcriptText, setTranscriptText] = useState("");
   const [pasteText, setPasteText] = useState("");
   const [model, setModel] = useState<"tiny" | "base">("base");
+  // Mode de transcription (4 déc. 2026) : « local » (Whisper dans le
+  // navigateur, fichier jamais envoyé, PAR DÉFAUT) ou « server »
+  // (fichier audio envoyé au service Groq, Whisper large-v3). En mode
+  // serveur, tout échec retombe sur le local, sans erreur visible.
+  const [transcriptionMode, setTranscriptionMode] = useState<"local" | "server">("local");
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -150,6 +155,35 @@ export default function StudioPage() {
   const TRANSCRIPTION_WARN_SECONDS = 30 * 60;
   const TRANSCRIPTION_MAX_SECONDS = 60 * 60;
 
+  // Transcription serveur (Groq, Whisper large-v3) : envoie le fichier
+  // audio au service, renvoie les mêmes mots horodatés que le mode local.
+  // Tout échec (clé absente, service indisponible, quota atteint, fichier
+  // trop gros, délai) renvoie null : l'appelant retombe sur le mode local,
+  // sans afficher d'erreur technique. On ne bloque jamais l'utilisateur
+  // pour le service.
+  async function transcribeServer(f: File): Promise<{ text: string; words: Word[] } | null> {
+    const form = new FormData();
+    form.append("file", f, f.name);
+    try {
+      const res = await fetch("/api/transcribe", {
+        method: "POST",
+        body: form,
+        signal: AbortSignal.timeout(65000),
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (!Array.isArray(data?.words) || data.words.length === 0) return null;
+      const ws: Word[] = data.words
+        .filter((w: any) => w?.text && Number.isFinite(Number(w.start)) && Number.isFinite(Number(w.end)))
+        .map((w: any) => ({ text: String(w.text), start: Number(w.start), end: Number(w.end) }))
+        .filter((w: Word) => w.text.length > 0 && w.end > w.start);
+      if (ws.length === 0) return null;
+      return { text: String(data.text || ws.map((w) => w.text).join(" ")), words: ws };
+    } catch {
+      return null;
+    }
+  }
+
   async function transcribe() {
     if (!file) return setError("Importe d'abord une vidéo.");
     if (duration > TRANSCRIPTION_MAX_SECONDS) {
@@ -168,6 +202,24 @@ export default function StudioPage() {
     setError("");
     setBusy(true);
     try {
+      // Mode « Qualité renforcée » : on essaie le service d'abord.
+      if (transcriptionMode === "server") {
+        setStatus("Envoi au service de transcription… Ton fichier audio est envoyé au service (Groq) pour être transcrit.");
+        const server = await transcribeServer(file);
+        if (server) {
+          setWords(server.words);
+          setTranscriptDone(true);
+          setTranscriptText(server.text);
+          setStatus(`Transcription terminée (${server.words.length} mots, modèle renforcé).`);
+          const plan = buildClipPlan(duration, clipCount, clipDuration as any, server.words);
+          setClips(plan);
+          return;
+        }
+        // Repli automatique et silencieux : le service n'a pas répondu
+        // (pas de clé, quota atteint, fichier trop gros…), on transcrit
+        // sur l'appareil. Aucune erreur technique affichée.
+        setStatus("Le service renforcé n'a pas répondu : transcription sur ton appareil à la place, ton fichier ne part pas sur un serveur.");
+      }
       const est = estimateSeconds(duration, model, /iPhone|Android/i.test(navigator.userAgent));
       setStatus(`Transcription en cours, environ ${formatSeconds(est)}. La première fois, la préparation prend un peu plus de temps.`);
       const result = await transcribeFile(file, model, (step) => setStatus(step));
@@ -993,8 +1045,31 @@ export default function StudioPage() {
             <h2 className="font-display text-lg font-bold">
               <span className="text-accent">2</span> · Transcription
             </h2>
-            <p className="mt-1 text-sm text-dim">Gratuite — ton fichier ne part pas sur un serveur.</p>
+            <p className="mt-1 text-sm text-dim">Gratuite — choisis comment ta vidéo est transcrite.</p>
+            {/* Choix du mode (4 déc. 2026) : local par défaut (le fichier
+                ne part pas sur un serveur), ou service Groq (le fichier
+                audio est envoyé au service ; repli automatique sur le
+                local si le service ne répond pas). Aucune promesse de
+                qualité chiffrée : le modèle du service est simplement
+                plus gros que celui du navigateur. */}
+            <div className="mt-3 space-y-2" role="radiogroup" aria-label="Mode de transcription">
+              <label className={`flex cursor-pointer items-start gap-3 rounded-[14px] border p-3 text-sm ${transcriptionMode === "local" ? "border-accent bg-surface2" : "border-border bg-surface2"}`}>
+                <input type="radio" name="transcription-mode" className="mt-1 shrink-0" checked={transcriptionMode === "local"} onChange={() => setTranscriptionMode("local")} />
+                <span>
+                  <span className="block font-bold">Gratuit (sur ton appareil)</span>
+                  <span className="block text-dim">Ton fichier ne part pas sur un serveur : tout se fait dans ton navigateur.</span>
+                </span>
+              </label>
+              <label className={`flex cursor-pointer items-start gap-3 rounded-[14px] border p-3 text-sm ${transcriptionMode === "server" ? "border-accent bg-surface2" : "border-border bg-surface2"}`}>
+                <input type="radio" name="transcription-mode" className="mt-1 shrink-0" checked={transcriptionMode === "server"} onChange={() => setTranscriptionMode("server")} />
+                <span>
+                  <span className="block font-bold">Qualité renforcée (envoi au service)</span>
+                  <span className="block text-dim">Ton fichier audio est envoyé au service de transcription (Groq, modèle Whisper large-v3, plus gros que celui du navigateur). Si le service ne répond pas, on repasse automatiquement sur ton appareil, sans rien bloquer.</span>
+                </span>
+              </label>
+            </div>
             <div className="mt-4">
+          {transcriptionMode === "local" && (
           <p className="text-sm">
             Qualité :{" "}
             <select className="rounded-lg border border-border bg-surface2 px-2 py-1 text-sm" value={model} onChange={(e) => setModel(e.target.value as any)}>
@@ -1002,6 +1077,10 @@ export default function StudioPage() {
               <option value="base">Précis (recommandé)</option>
             </select>
           </p>
+          )}
+          {transcriptionMode === "server" && (
+          <p className="text-sm text-dim">Limite du service : fichier de 25 Mo maximum. Au-delà, on repasse sur ton appareil.</p>
+          )}
           <p className="mt-1 text-xs text-dim">
             Plus de 30 minutes : très long. Plus de 60 minutes : découpe ta vidéo d&apos;abord.
           </p>
@@ -1134,7 +1213,7 @@ export default function StudioPage() {
           <ol className="mx-auto mt-6 max-w-md space-y-3 text-sm">
             {[
               ["1", "Importe ta vidéo", "Un fichier depuis ton téléphone ou ton ordinateur, ou une URL YouTube."],
-              ["2", "Transcris-la", "Gratuit, dans ton navigateur : tes paroles servent à trouver les meilleurs moments."],
+              ["2", "Transcris-la", "Gratuit : tes paroles servent à trouver les meilleurs moments."],
               ["3", "Choisis tes clips", "De 1 à 10 clips, de moins de 30 secondes à 90 secondes."],
               ["4", "Exporte", "Un clip vertical, avec le son et les sous-titres, prêt à publier."],
             ].map(([n, title, text]) => (
