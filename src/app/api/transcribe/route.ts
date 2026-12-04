@@ -14,20 +14,25 @@ import {
 //
 // Sécurité et honnêteté :
 // - compte connecté requis (401 sinon), comme /api/youtube/analyze ;
-// - limite simple : 10 transcriptions serveur par compte et par heure
+// - limite simple : 30 transcriptions serveur par compte et par heure
 //   (compteur en mémoire — le quota gratuit Groq est partagé par toute
 //   l'organisation, on ne le laisse pas épuiser par un seul compte) ;
 // - sans clé GROQ_API_KEY : 503 { error: "transcription_api_unavailable" },
 //   pour que le Studio bascule sur le mode local sans erreur visible ;
-// - fichier de 25 Mo maximum (plafond du plan gratuit Groq) : 413 sinon,
-//   le Studio bascule aussi sur le local ;
+// - fichier de 4 Mo maximum (plafond Vercel, pas Groq : voir
+//   GROQ_MAX_FILE_BYTES) : 413 sinon, le Studio bascule aussi sur le
+//   local ;
 // - quota Groq atteint (429) ou service indisponible : 503, même repli.
 // La clé n'est jamais dans le code : GROQ_API_KEY dans Vercel.
 // Durée max 60 s (plafond du plan Hobby Vercel) : le délai interne est de 55 s.
 export const maxDuration = 60;
 
 const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
-const RATE_LIMIT_MAX = 10;
+// 30 appels/heure/compte (au lieu de 10) : le Studio découpe l'audio
+// en morceaux de ~110 s, donc une vidéo de 10 minutes = 6 appels.
+// 30 appels ≈ 55 minutes d'audio par heure et par compte, sous le
+// quota gratuit Groq (7 200 s audio/heure pour toute l'organisation).
+const RATE_LIMIT_MAX = 30;
 const transcribeHits = new Map<string, number[]>();
 
 function rateLimited(userId: string): boolean {
@@ -81,6 +86,10 @@ export async function POST(req: Request) {
       if (e.code === "no_speech") {
         return NextResponse.json({ error: "no_speech" }, { status: 422 });
       }
+      // Journal côté serveur uniquement (statut Groq, jamais la clé) :
+      // sans ça, un échec du service est invisible — c'est ce qui a
+      // masqué la panne du mode serveur le 4 déc. 2026.
+      console.error(`[transcribe] Groq ${e.code} (HTTP ${e.status})`);
       // Quota atteint ou service indisponible : le Studio repasse en local.
       return NextResponse.json({ error: "transcription_api_unavailable" }, { status: 503 });
     }

@@ -8,7 +8,9 @@
 // - whisper-large-v3 et whisper-large-v3-turbo : 20 requêtes/minute,
 //   2 000 requêtes/jour, 7 200 secondes audio/heure, 28 800/jour
 //   (soit 2 h d'audio par heure, 8 h par jour), par organisation ;
-// - fichier de 25 Mo maximum sur le plan gratuit ;
+// - fichier de 25 Mo maximum sur le plan gratuit Groq — mais Vercel
+//   refuse les corps de plus de 4,5 Mo, donc le Studio envoie l'audio
+//   en morceaux WAV de ~3,5 Mo (voir GROQ_MAX_FILE_BYTES ci-dessous) ;
 // - endpoint OpenAI-compatible : POST
 //   https://api.groq.com/openai/v1/audio/transcriptions, avec
 //   response_format=verbose_json et timestamp_granularities[]=word pour
@@ -31,8 +33,13 @@ import { cleanFrenchText, cleanFrenchWords, type TranscribedWord } from "./trans
 
 export const GROQ_TRANSCRIBE_URL = "https://api.groq.com/openai/v1/audio/transcriptions";
 export const GROQ_MODEL = "whisper-large-v3";
-// Plafond du plan gratuit Groq : 25 Mo par fichier.
-export const GROQ_MAX_FILE_BYTES = 25 * 1024 * 1024;
+// Plafond réel par appel (4 déc. 2026) : Vercel refuse les corps de
+// plus de 4,5 Mo (413 FUNCTION_PAYLOAD_TOO_LARGE mesuré sur une vidéo
+// de 12 Mo) — bien avant le plafond Groq de 25 Mo. Le Studio n'envoie
+// donc jamais la vidéo : il envoie l'audio en WAV 16 kHz, découpé en
+// morceaux de ~110 s (~3,5 Mo chacun). Un appel au-delà de 4 Mo
+// renvoie 413 : le Studio repasse alors sur le mode local.
+export const GROQ_MAX_FILE_BYTES = 4 * 1024 * 1024;
 // Groq transcrit environ 200 fois plus vite que le temps réel : 55 s
 // suffisent largement, et ça reste sous la durée max de la route (60 s).
 export const GROQ_TIMEOUT_MS = 55_000;

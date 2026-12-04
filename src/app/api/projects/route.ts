@@ -87,12 +87,21 @@ export async function POST(req: Request) {
     // existe déjà (même vidéo + même transcription : même titre nettoyé,
     // même durée, même source, mêmes réglages), on le renvoie tel quel,
     // sans nouveau débit et sans créer de doublon en base.
-    const candidates = await prisma.project.findMany({
-      where: { userId: user.id, durationSeconds, sourceType: body.sourceType === "youtube" ? "youtube" : "upload" },
-      orderBy: { createdAt: "desc" },
-      take: 10,
-      include: { clips: { orderBy: { position: "asc" } } },
-    });
+    // CORRIGÉ (4 déc. 2026) : sauf si une transcription fraîche vient
+    // d'être faite (forceNew) — sinon, une nouvelle transcription
+    // (ex. en mode serveur après un mode local) rouvrirait l'ancien
+    // projet avec ses anciens clips, et la nouvelle transcription ne
+    // servirait jamais. Dans ce cas on crée un nouveau projet (avec
+    // débit normal) : l'utilisateur a demandé de nouveaux clips.
+    const forceNew = body.forceNew === true;
+    const candidates = forceNew
+      ? []
+      : await prisma.project.findMany({
+          where: { userId: user.id, durationSeconds, sourceType: body.sourceType === "youtube" ? "youtube" : "upload" },
+          orderBy: { createdAt: "desc" },
+          take: 10,
+          include: { clips: { orderBy: { position: "asc" } } },
+        });
     const existing = candidates.find(
       (p) =>
         cleanTitle(p.title) === incomingTitle &&

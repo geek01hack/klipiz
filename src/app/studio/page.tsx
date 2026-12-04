@@ -4,7 +4,7 @@ import Link from "next/link";
 import { track } from "@vercel/analytics/react";
 import { buildClipPlan, maxClipsFor, type Word } from "../../lib/clipPlan";
 import { creditsForSeconds, CREDITS_PER_MINUTE } from "../../lib/pricing";
-import { transcribeFile, estimateSeconds, cleanFrenchText, cleanFrenchWords } from "../../lib/transcription";
+import { transcribeFile, estimateSeconds, cleanFrenchText, cleanFrenchWords, decodeTo16k, encodeWav16k, SERVER_CHUNK_SECONDS } from "../../lib/transcription";
 
 type Clip = { title: string; start: number; end: number; score: number; caption: string };
 type Project = {
@@ -72,6 +72,12 @@ export default function StudioPage() {
   // (fichier audio envoyé au service Groq, Whisper large-v3). En mode
   // serveur, tout échec retombe sur le local, sans erreur visible.
   const [transcriptionMode, setTranscriptionMode] = useState<"local" | "server">("local");
+  // Transcription fraîche (4 déc. 2026) : vraie quand une transcription
+  // vient d'être faite dans cette session (mode local, serveur ou texte
+  // collé). Sert à forcer la création d'un nouveau projet à la
+  // génération : sans ça, la déduplication serveur rouvre l'ancien
+  // projet (ancienne transcription) au lieu d'utiliser la nouvelle.
+  const [transcriptFresh, setTranscriptFresh] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -134,6 +140,7 @@ export default function StudioPage() {
     setOpenedProjectId(null);
     setWords([]);
     setTranscriptText("");
+    setTranscriptFresh(false);
     setClips([]);
     setTranscriptDone(false);
     // CORRIGÉ : l'ancienne URL objet est révoquée (fuite mémoire à chaque
@@ -155,33 +162,67 @@ export default function StudioPage() {
   const TRANSCRIPTION_WARN_SECONDS = 30 * 60;
   const TRANSCRIPTION_MAX_SECONDS = 60 * 60;
 
-  // Transcription serveur (Groq, Whisper large-v3) : envoie le fichier
-  // audio au service, renvoie les mêmes mots horodatés que le mode local.
-  // Tout échec (clé absente, service indisponible, quota atteint, fichier
-  // trop gros, délai) renvoie null : l'appelant retombe sur le mode local,
-  // sans afficher d'erreur technique. On ne bloque jamais l'utilisateur
-  // pour le service.
-  async function transcribeServer(f: File): Promise<{ text: string; words: Word[] } | null> {
-    const form = new FormData();
-    form.append("file", f, f.name);
+  // Transcription serveur (Groq, Whisper large-v3) : on n'envoie
+  // jamais la vidéo — Vercel refuse les corps de plus de 4,5 Mo
+  // (413 mesuré le 4 déc. 2026 sur une vidéo de 12 Mo : le mode
+  // serveur retombait toujours sur le local, sans le dire). On
+  // décode l'audio en PCM 16 kHz dans le navigateur, on le découpe
+  // en morceaux de ~110 s et on envoie chaque morceau en WAV
+  // (~3,5 Mo) à /api/transcribe, en décalant les horodatages.
+  // Un morceau sans parole (422) est simplement ignoré. Tout autre
+  // échec (clé absente, service indisponible, quota atteint, délai)
+  // renvoie null : l'appelant retombe sur le mode local. On ne
+  // bloque jamais l'utilisateur pour le service.
+  async function transcribeServer(
+    f: File,
+    onProgress?: (part: number, total: number) => void,
+  ): Promise<{ text: string; words: Word[] } | null> {
+    let pcm: Float32Array;
     try {
-      const res = await fetch("/api/transcribe", {
-        method: "POST",
-        body: form,
-        signal: AbortSignal.timeout(65000),
-      });
-      if (!res.ok) return null;
-      const data = await res.json();
-      if (!Array.isArray(data?.words) || data.words.length === 0) return null;
-      const ws: Word[] = data.words
-        .filter((w: any) => w?.text && Number.isFinite(Number(w.start)) && Number.isFinite(Number(w.end)))
-        .map((w: any) => ({ text: String(w.text), start: Number(w.start), end: Number(w.end) }))
-        .filter((w: Word) => w.text.length > 0 && w.end > w.start);
-      if (ws.length === 0) return null;
-      return { text: String(data.text || ws.map((w) => w.text).join(" ")), words: ws };
+      pcm = await decodeTo16k(f);
     } catch {
       return null;
     }
+    const chunkSamples = SERVER_CHUNK_SECONDS * 16000;
+    const totalChunks = Math.max(1, Math.ceil(pcm.length / chunkSamples));
+    const allWords: Word[] = [];
+    for (let i = 0; i < totalChunks; i++) {
+      const startSample = i * chunkSamples;
+      const chunk = pcm.slice(startSample, Math.min(pcm.length, startSample + chunkSamples));
+      const offset = startSample / 16000;
+      onProgress?.(i + 1, totalChunks);
+      const form = new FormData();
+      form.append("file", encodeWav16k(chunk), `audio-partie-${i + 1}.wav`);
+      let res: Response;
+      try {
+        res = await fetch("/api/transcribe", {
+          method: "POST",
+          body: form,
+          signal: AbortSignal.timeout(65000),
+        });
+      } catch {
+        return null;
+      }
+      // Morceau sans parole détectée : on l'ignore, les autres
+      // morceaux sont quand même transcrits.
+      if (res.status === 422) continue;
+      if (!res.ok) return null;
+      const data = await res.json().catch(() => null);
+      if (!Array.isArray(data?.words) || data.words.length === 0) return null;
+      const ws: Word[] = data.words
+        .filter((w: any) => w?.text && Number.isFinite(Number(w.start)) && Number.isFinite(Number(w.end)))
+        .map((w: any) => ({
+          text: String(w.text),
+          start: Number(w.start) + offset,
+          end: Number(w.end) + offset,
+        }))
+        .filter((w: Word) => w.text.length > 0 && w.end > w.start);
+      if (ws.length === 0) return null;
+      allWords.push(...ws);
+    }
+    if (allWords.length === 0) return null;
+    const cleaned = cleanFrenchWords(allWords);
+    return { text: cleanFrenchText(cleaned.map((w) => w.text).join(" ")), words: cleaned };
   }
 
   async function transcribe() {
@@ -201,23 +242,34 @@ export default function StudioPage() {
     }
     setError("");
     setBusy(true);
+    // Repli serveur → local (4 déc. 2026) : si le service renforcé ne
+    // répond pas, on transcrit sur l'appareil — et on le DIT dans le
+    // message final. Avant, le message de fin du mode local (« Ton
+    // fichier n'a jamais quitté ton appareil ») écrasait l'avertissement
+    // et laissait croire que le service avait servi.
+    let fellBack = false;
     try {
       // Mode « Qualité renforcée » : on essaie le service d'abord.
       if (transcriptionMode === "server") {
         setStatus("Envoi au service de transcription… Ton fichier audio est envoyé au service (Groq) pour être transcrit.");
-        const server = await transcribeServer(file);
+        const server = await transcribeServer(file, (part, total) =>
+          setStatus(`Envoi au service de transcription… partie ${part}/${total}. Ton fichier audio est envoyé au service (Groq) pour être transcrit.`),
+        );
         if (server) {
           setWords(server.words);
           setTranscriptDone(true);
           setTranscriptText(server.text);
-          setStatus(`Transcription terminée (${server.words.length} mots, modèle renforcé).`);
+          setTranscriptFresh(true);
+          setStatus(`Transcription terminée (${server.words.length} mots, modèle renforcé). Ton fichier audio a été envoyé au service (Groq) pour être transcrit.`);
           const plan = buildClipPlan(duration, clipCount, clipDuration as any, server.words);
           setClips(plan);
           return;
         }
-        // Repli automatique et silencieux : le service n'a pas répondu
-        // (pas de clé, quota atteint, fichier trop gros…), on transcrit
-        // sur l'appareil. Aucune erreur technique affichée.
+        // Repli automatique : le service n'a pas répondu (pas de clé,
+        // quota atteint, fichier trop gros…), on transcrit sur
+        // l'appareil. Aucune erreur technique affichée, mais le
+        // message final le dira clairement (voir fellBack ci-dessous).
+        fellBack = true;
         setStatus("Le service renforcé n'a pas répondu : transcription sur ton appareil à la place, ton fichier ne part pas sur un serveur.");
       }
       const est = estimateSeconds(duration, model, /iPhone|Android/i.test(navigator.userAgent));
@@ -226,7 +278,12 @@ export default function StudioPage() {
       setWords(result.words);
       setTranscriptDone(true);
       setTranscriptText(result.text);
-      setStatus(`Transcription terminée (${result.words.length} mots). Ton fichier n'a jamais quitté ton appareil.`);
+      setTranscriptFresh(true);
+      setStatus(
+        fellBack
+          ? `Transcription terminée (${result.words.length} mots, sur ton appareil). Le service renforcé n'a pas répondu : on a transcrit sur ton appareil, ton fichier n'a jamais quitté ton appareil.`
+          : `Transcription terminée (${result.words.length} mots). Ton fichier n'a jamais quitté ton appareil.`,
+      );
       const plan = buildClipPlan(duration, clipCount, clipDuration as any, result.words);
       setClips(plan);
     } catch (e: any) {
@@ -250,6 +307,7 @@ export default function StudioPage() {
     setWords(fake);
     setTranscriptDone(true);
     setTranscriptText(cleaned);
+    setTranscriptFresh(true);
     setClips(buildClipPlan(duration, clipCount, clipDuration as any, fake));
     setStatus("Texte utilisé comme transcription. Les sous-titres seront moins précis.");
   }
@@ -274,6 +332,7 @@ export default function StudioPage() {
     setYtDownloaded(false);
     setWords([]);
     setTranscriptText("");
+    setTranscriptFresh(false);
     setClips(converted);
     // Les sous-titres des clips prouvent qu'une transcription a eu lieu
     // (sans transcription, les sous-titres sont vides) : les étapes 1, 2
@@ -339,6 +398,11 @@ export default function StudioPage() {
           clipCount,
           clipDuration,
           words: words.length ? words : undefined,
+          // Transcription fraîche (4 déc. 2026) : une nouvelle
+          // transcription vient d'être faite — on crée un nouveau
+          // projet avec ces mots, au lieu de rouvrir l'ancien projet
+          // (ancienne transcription) sans nouveau débit.
+          forceNew: transcriptFresh,
         }),
       });
       const data = await res.json();
@@ -358,6 +422,7 @@ export default function StudioPage() {
       }
       setClips(converted);
       setOpenedProjectId(null);
+      setTranscriptFresh(false);
       setGenSummary({ cost: data.cost, balanceBefore, duration, clipCount, clipDuration });
       setStatus(`Clips générés, ${data.cost} crédits débités. Score indicatif, à vérifier sur tes vidéos.`);
       // Analytics (Vercel, sans cookie) : compter les générations.
@@ -1079,7 +1144,7 @@ export default function StudioPage() {
           </p>
           )}
           {transcriptionMode === "server" && (
-          <p className="text-sm text-dim">Limite du service : fichier de 25 Mo maximum. Au-delà, on repasse sur ton appareil.</p>
+          <p className="text-sm text-dim">Les vidéos longues sont envoyées par morceaux de 2 minutes environ. Si le service ne répond pas, on repasse sur ton appareil.</p>
           )}
           <p className="mt-1 text-xs text-dim">
             Plus de 30 minutes : très long. Plus de 60 minutes : découpe ta vidéo d&apos;abord.

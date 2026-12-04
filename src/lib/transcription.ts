@@ -174,3 +174,42 @@ export async function transcribeFile(
   onProgress?.("Terminé.", 1);
   return { text, words, model };
 }
+
+// Transcription serveur (4 déc. 2026) : Vercel refuse les corps de
+// requête de plus de 4,5 Mo (mesuré : 413 FUNCTION_PAYLOAD_TOO_LARGE
+// sur une vidéo de 12 Mo envoyée telle quelle à /api/transcribe —
+// c'est pour ça que le mode serveur retombait toujours sur le local).
+// On n'envoie donc jamais la vidéo : on décode l'audio en PCM 16 kHz
+// (decodeTo16k ci-dessus), on le découpe en morceaux et on encode
+// chaque morceau en WAV 16 bits mono 16 kHz, un format que Groq
+// accepte. Un morceau de 110 s pèse ~3,5 Mo, sous le plafond Vercel
+// avec la marge pour l'en-tête multipart.
+export const SERVER_CHUNK_SECONDS = 110;
+
+/** Encoder un PCM 16 kHz (Float32, -1..1) en WAV 16 bits mono 16 kHz. */
+export function encodeWav16k(pcm: Float32Array): Blob {
+  const numSamples = pcm.length;
+  const buffer = new ArrayBuffer(44 + numSamples * 2);
+  const view = new DataView(buffer);
+  const writeString = (offset: number, s: string) => {
+    for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
+  };
+  writeString(0, "RIFF");
+  view.setUint32(4, 36 + numSamples * 2, true);
+  writeString(8, "WAVE");
+  writeString(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, 16000, true);
+  view.setUint32(28, 16000 * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeString(36, "data");
+  view.setUint32(40, numSamples * 2, true);
+  for (let i = 0; i < numSamples; i++) {
+    const s = Math.max(-1, Math.min(1, pcm[i]));
+    view.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  return new Blob([buffer], { type: "audio/wav" });
+}
