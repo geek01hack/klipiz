@@ -1,6 +1,13 @@
 // Header : affiche « Se déconnecter » et le solde quand on est connecté,
-// au lieu de proposer « Se connecter » à un utilisateur déjà connecté
-// (bug : le header ne connaissait pas l'état de connexion).
+// au lieu de proposer « Se connecter » à un utilisateur déjà connecté.
+// CORRIGÉ (4 déc. 2026) : me = undefined tant que la vérification
+// d'authentification n'est pas terminée, null une fois vérifié
+// déconnecté. Avant, les deux cas étaient confondus (me falsy), donc
+// les liens « Se connecter » / « Commencer gratuitement » s'affichaient
+// tant que /api/auth/me n'avait pas répondu — y compris pour un
+// utilisateur connecté. Maintenant : chargement neutre pendant la
+// vérification, liens de connexion/inscription seulement si vraiment
+// déconnecté, solde + « Se déconnecter » seulement si connecté.
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -69,7 +76,11 @@ export default function Header() {
           </Link>
         </nav>
         <div className="flex min-w-0 items-center gap-2 text-sm">
-          {me ? (
+          {me === undefined ? (
+            <span className="rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-dim">
+              Chargement…
+            </span>
+          ) : me ? (
             <>
               <span className="rounded-full bg-accent px-3 py-1.5 text-xs font-extrabold text-accentText">
                 ⚡ {me.totalCredits} crédits

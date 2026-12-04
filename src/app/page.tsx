@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import Pricing from "../components/Pricing";
 import { FAQS, faqJsonLd } from "../lib/faq";
@@ -134,10 +135,19 @@ export default function Home() {
               className="px-4 pb-10 text-center text-xl font-extrabold"
               style={{ textShadow: "0 2px 10px rgba(0,0,0,.85)" }}
             >
+              {/* CORRIGÉ (4 déc. 2026) : l'espace était À L'INTÉRIEUR du
+                  span .klipiz-word, qui est en display: inline-block —
+                  un espace en fin de span inline-block a une largeur
+                  nulle, donc les mots s'affichaient collés
+                  (« Jedécoupemavidéoen clipssous-titrés »). L'espace est
+                  maintenant ENTRE les spans, dans le flux du paragraphe,
+                  où il a une vraie largeur. */}
               {DEMO_WORDS.map((w, i) => (
-                <span key={i} className="klipiz-word" style={{ animationDelay: `${i * 0.45}s` }}>
-                  {w}{" "}
-                </span>
+                <Fragment key={i}>
+                  <span className="klipiz-word" style={{ animationDelay: `${i * 0.45}s` }}>
+                    {w}
+                  </span>{" "}
+                </Fragment>
               ))}
             </p>
           </div>

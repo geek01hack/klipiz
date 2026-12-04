@@ -4,7 +4,12 @@ import Link from "next/link";
 import { PLAN_ORDER, PLANS, PACK_ORDER, PACKS, eurLabel } from "../../lib/pricing";
 
 export default function ComptePage() {
-  const [me, setMe] = useState<any>(null);
+  // CORRIGÉ (4 déc. 2026) : me = undefined tant que la vérification
+  // d'authentification n'est pas terminée, null une fois vérifié
+  // déconnecté. Avant, me partait de null, donc la page affichait
+  // brièvement « Connecte-toi pour voir ton compte » à chaque visite,
+  // même connecté (flash de l'état déconnecté).
+  const [me, setMe] = useState<any>(undefined);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [verifyMsg, setVerifyMsg] = useState("");
@@ -110,6 +115,17 @@ export default function ComptePage() {
     const { signOut } = await import("next-auth/react");
     await signOut({ redirect: false }).catch(() => undefined);
     window.location.href = "/";
+  }
+
+  // Authentification en cours de vérification : état de chargement
+  // neutre, jamais le message déconnecté.
+  if (me === undefined) {
+    return (
+      <div className="py-12">
+        <h1 className="font-display text-2xl font-bold">Mon compte</h1>
+        <p className="mt-4 text-dim">Chargement de ton compte…</p>
+      </div>
+    );
   }
 
   if (me === null) {
